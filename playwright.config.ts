@@ -26,6 +26,7 @@ export default defineConfig({
       KPOOL_SITE_MANAGEMENT_API_BASE_URL: "",
       NEXT_PUBLIC_ANALYTICS_ENABLED: process.env.E2E_ANALYTICS_ENABLED ?? "true",
       NEXT_PUBLIC_GTM_ID: "GTM-TEST436",
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_fixture",
     },
     url: e2eBaseUrl,
     reuseExistingServer: process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER === "1",
