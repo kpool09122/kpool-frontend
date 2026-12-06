@@ -69,7 +69,7 @@ describe("step-up BFF routes", () => {
   });
 });
 
-it.each(["external-connections", "authorization"])("accepts the %s SSO return destination", async (destination) => {
+it.each(["external-connections", "authorization", "payment-cards"])("accepts the %s SSO return destination", async (destination) => {
   vi.stubEnv("KPOOL_IDENTITY_API_BASE_URL", "https://identity.example.test");
   const fetchMock = vi.fn().mockResolvedValue(upstream({ redirectUrl: "https://accounts.example.test/reauth" }));
   vi.stubGlobal("fetch", fetchMock);

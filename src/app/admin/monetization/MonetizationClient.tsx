@@ -1,15 +1,24 @@
 "use client";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "@/i18n/I18nProvider";
+import { paymentCardsDictionaries } from "@/i18n/paymentCards";
+import { paymentCardScope } from "@/gateways/monetization/cardRecovery";
+import { hasCardPermission } from "@/gateways/monetization/paymentCards";
+import { PaymentCardsPanel } from "./PaymentCardsPanel";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { getAccountIdentifierFromIdentity } from "@/gateways/account/accountIdentity";
 import { activateMonetization, canManageMonetization, fetchMonetizationGroups, saveMonetizationGroups } from "@/gateways/monetization/monetizationPrincipal";
 import { useAdmin } from "../AdminProvider";
 import { AdminSectionTabs } from "../AdminSectionTabs";
+import { adminSectionRoutes } from "../adminTypes";
 import { adminQueryKeys } from "../queryKeys";
 import { usePrincipalAccess } from "../principal-groups/usePrincipalAccess";
 import { usePrincipalGroupEditor } from "../principal-groups/usePrincipalGroupEditor";
 import { MonetizationGroupPanel } from "./MonetizationGroupPanel";
 import { useMonetizationPrincipal } from "./useMonetizationPrincipal";
+
+const principalGroupsPath = `${adminSectionRoutes.monetization}/principal-groups`;
 
 export function MonetizationClient() {
   const { currentIdentity, refreshIdentity, t } = useAdmin();
@@ -24,8 +33,11 @@ export function MonetizationClient() {
 }
 
 function MonetizationWorkspace({ scope }: { scope: string }) {
+  const pathname = usePathname();
   const { currentIdentity, t: admin } = useAdmin();
+  const { locale } = useI18n();
   const t = admin.monetization;
+  const cards = paymentCardsDictionaries[locale];
   const access = usePrincipalAccess("monetization");
   const [activating, setActivating] = useState(false);
   const [activationError, setActivationError] = useState(false);
@@ -37,11 +49,16 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
   }, []);
   const principal = useMonetizationPrincipal(currentIdentity, access.sessionVersion);
   const state = principal.data;
-  const canManage = state?.status === "available" && canManageMonetization(state.principal, access.accountIdentifier ?? "");
+  const accountIdentifier = access.accountIdentifier ?? "";
+  const canManage = state?.status === "available"
+    && canManageMonetization(state.principal, accountIdentifier);
+  const canReadCards = state?.status === "available"
+    && hasCardPermission(state.principal, accountIdentifier, "payment_method_read");
+  const showPrincipalGroups = canManage && (pathname === principalGroupsPath || !canReadCards);
   const editor = usePrincipalGroupEditor({
     scope,
     queryKey: adminQueryKeys.monetization.groups(access.accountIdentifier, access.actorIdentifier, access.sessionVersion),
-    enabled: canManage,
+    enabled: showPrincipalGroups,
     fetchList: () => fetchMonetizationGroups({ fallback: t.loadFailed }),
     saveList: payload => saveMonetizationGroups(payload, t.saveFailed),
     refreshAccess: access.refreshAccess,
@@ -73,13 +90,30 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
   );
   if (state?.status !== "available") return null;
   if (state.principal.status !== "active") return <section role="alert" className="rounded-xl border border-stroke-subtle bg-surface-raised p-6"><p>{t.stopped}</p></section>;
-  return <section aria-label={admin.monetizationMenu} className="min-w-0 space-y-5">
-    {canManage ? <AdminSectionTabs
-      label={admin.monetizationMenu}
-      tabs={[{ id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: "/admin/monetization/principal-groups" }]}
-      activeTab="principalGroups"
-    /> : null}
-    {!canManage && editor.state.success ? <p role="status">{editor.state.success}</p> : null}
-    {canManage ? <MonetizationGroupPanel editor={editor} t={admin} /> : null}
-  </section>;
+  const tabs = [
+    ...(canReadCards ? [{ id: "cards", label: cards.tab, href: adminSectionRoutes.monetization }] : []),
+    ...(canManage ? [{ id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: principalGroupsPath }] : []),
+  ];
+  return (
+    <section aria-label={admin.monetizationMenu} className="min-w-0 space-y-5">
+      {tabs.length > 0 ? (
+        <AdminSectionTabs
+          label={admin.monetizationMenu}
+          tabs={tabs}
+          activeTab={showPrincipalGroups ? "principalGroups" : "cards"}
+        />
+      ) : null}
+      {!canManage && editor.state.success ? <p role="status">{editor.state.success}</p> : null}
+      {canReadCards && !showPrincipalGroups ? (
+        <PaymentCardsPanel
+          scope={paymentCardScope(currentIdentity)}
+          accountIdentifier={accountIdentifier}
+          principal={state.principal}
+          t={cards}
+          refreshAccess={access.refreshAccess}
+        />
+      ) : null}
+      {showPrincipalGroups ? <MonetizationGroupPanel editor={editor} t={admin} /> : null}
+    </section>
+  );
 }

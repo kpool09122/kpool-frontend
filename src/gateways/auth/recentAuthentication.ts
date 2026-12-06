@@ -1,5 +1,5 @@
 import type { WebAuthnBrowserAdapter } from "@/gateways/auth/webAuthnBrowserAdapter";
-import type { PasskeyBrowserApi } from "@/gateways/identity/passkeyBrowserApi";
+import type { PasskeyBrowserApi, StepUpReturnDestination } from "@/gateways/identity/passkeyBrowserApi";
 
 export type SocialProvider = "google" | "line" | "kakao";
 
@@ -26,7 +26,7 @@ export const performRecentAuthentication = async ({
 }: {
   api: Pick<PasskeyBrowserApi, "completeStepUpWithPasskey" | "createStepUpPasskeyOptions" | "createStepUpSocialRedirect">;
   method: RecentAuthenticationMethod;
-  returnTo: "passkeys" | "withdrawal" | "external-connections" | "authorization";
+  returnTo: StepUpReturnDestination;
   webAuthnAdapter: WebAuthnBrowserAdapter;
 }): Promise<RecentAuthenticationResult> => {
   if (method !== "passkey") {

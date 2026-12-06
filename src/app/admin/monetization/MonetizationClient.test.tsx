@@ -2,18 +2,35 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dictionaries } from "@/i18n/dictionaries";
+import { paymentCardsDictionaries } from "@/i18n/paymentCards";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import type { AuthenticatedIdentitySummary } from "@/gateways/identity/identityApi";
 import { MonetizationClient } from "./MonetizationClient";
 const id = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
-const api = vi.hoisted(() => ({ principal: vi.fn(), activate: vi.fn(), groups: vi.fn(), save: vi.fn(), refresh: vi.fn(), identity: null as unknown as AuthenticatedIdentitySummary }));
+const paths = { cards: "/admin/monetization", groups: "/admin/monetization/principal-groups" };
+const api = vi.hoisted(() => ({ pathname: "", principal: vi.fn(), activate: vi.fn(), groups: vi.fn(), save: vi.fn(), refresh: vi.fn(), cards: vi.fn(), identity: null as unknown as AuthenticatedIdentitySummary }));
+vi.mock("next/navigation", async load => ({
+ ...await load<typeof import("next/navigation")>(),
+ usePathname: () => api.pathname,
+ useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("../AdminProvider", () => ({ useAdmin: () => ({ currentIdentity: api.identity, refreshIdentity: api.refresh, t: dictionaries.ja.admin }) }));
 vi.mock("@/gateways/monetization/monetizationPrincipal", async load => ({ ...await load<typeof import("@/gateways/monetization/monetizationPrincipal")>(), getMonetizationPrincipal: api.principal, activateMonetization: api.activate, fetchMonetizationGroups: api.groups, saveMonetizationGroups: api.save }));
+vi.mock("@/gateways/monetization/paymentCards", async load => {
+ const cards = await load<typeof import("@/gateways/monetization/paymentCards")>();
+ return { ...cards, paymentCardsApi: { ...cards.paymentCardsApi, list: api.cards } };
+});
 const snapshot = { status: "available" as const, principal: { principalIdentifier: id, identityIdentifier: id, status: "active" as const, accountPrincipalCount: 2, policies: [{ policyIdentifier: id, name: "Owner", statements: [{ effect: "allow" as const, actions: ["principal_group_manage" as const], resourceTypes: ["principal_group" as const], condition: null }] }] } };
+const cardPolicy = { policyIdentifier: other, name: "Card reader", statements: [{ effect: "allow" as const, actions: ["payment_method_read" as const], resourceTypes: ["payment_method" as const], condition: null }] };
 const users = [id, other].map((principalIdentifier, index) => ({ principalIdentifier, identityIdentifier: principalIdentifier, identityName: index ? "Successor" : "Original", email: `${index}@example.test`, status: "active" as const }));
 const list = { groups: [{ principalGroupIdentifier: id, accountIdentifier: id, name: "Owners", description: "Administrators", roleIdentifiers: [other], isDefault: false, members: [users[0]] }], users };
-function renderPage() { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); return render(<QueryClientProvider client={client}><MonetizationClient /></QueryClientProvider>); }
+function renderPage() {
+ const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+ const page = () => <QueryClientProvider client={client}><MonetizationClient /></QueryClientProvider>;
+ const view = render(page());
+ return { ...view, visit: (pathname: string) => { api.pathname = pathname; view.rerender(page()); } };
+}
 function editSuccessorGroups() {
  const row = screen.getByRole("heading", { name: "Successor" }).closest("article")!;
  fireEvent.click(within(row).getByRole("button", { name: dictionaries.ja.admin.wikiPrincipalGroupEditUserGroups }));
@@ -21,6 +38,8 @@ function editSuccessorGroups() {
  fireEvent.click(screen.getByRole("button", { name: dictionaries.ja.admin.wikiPrincipalGroupDialogConfirm }));
 }
 beforeEach(() => {
+ api.pathname = paths.cards;
+ api.cards.mockReset().mockResolvedValue({ ok: true, data: { paymentMethods: [] } });
  api.identity = { identityIdentifier: id, identityName: "Actor", email: "actor@example.test", language: "ja", accountIdentifier: id, accountPrincipalIdentifier: id, account: { status: "active" }, accountPrincipalStatus: "active", accountPolicies: [], siteManagementPolicies: [], siteManagementPrincipalStatus: "active" };
  useAuthStore.setState({ identity: api.identity, status: "authenticated", sessionVersion: 1 });
  api.principal.mockReset().mockResolvedValue(snapshot); api.activate.mockReset().mockResolvedValue({ ok: true }); api.groups.mockReset().mockResolvedValue(list); api.save.mockReset().mockResolvedValue({ committed: true, refresh: { ok: true, data: list } });
@@ -28,6 +47,35 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("Monetization settings", () => {
+ it("opens card registration first and keeps a card API denial inside that tab", async () => {
+  api.principal.mockResolvedValue({ ...snapshot, principal: { ...snapshot.principal, policies: [...snapshot.principal.policies, cardPolicy] } });
+  api.cards.mockResolvedValue({ ok: false, status: 403 });
+  const view = renderPage();
+  const cards = paymentCardsDictionaries.ja;
+  const groupsTab = dictionaries.ja.admin.wikiPrincipalGroupManagementTab;
+  expect(await screen.findByText(cards.forbidden)).toBeInTheDocument();
+  const tabs = screen.getAllByRole("tab");
+  expect(tabs[0]).toHaveAccessibleName(cards.tab);
+  expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+  expect(tabs[0]).toHaveAttribute("href", paths.cards);
+  expect(tabs[1]).toHaveAccessibleName(groupsTab);
+  expect(tabs[1]).toHaveAttribute("href", paths.groups);
+  expect(api.groups).not.toHaveBeenCalled();
+
+  view.visit(paths.groups);
+  expect(await screen.findByText("Successor")).toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: groupsTab, selected: true })).toBeInTheDocument();
+  expect(screen.queryByText(cards.forbidden)).not.toBeInTheDocument();
+ });
+ it("opens only card registration for a user with card access and no group management grant", async () => {
+  api.principal.mockResolvedValue({ ...snapshot, principal: { ...snapshot.principal, policies: [cardPolicy] } });
+  renderPage();
+  const cards = paymentCardsDictionaries.ja;
+  expect(await screen.findByRole("tab", { name: cards.tab, selected: true })).toBeInTheDocument();
+  expect(await screen.findByText(cards.empty)).toBeInTheDocument();
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(api.groups).not.toHaveBeenCalled();
+ });
  it("only enrolls explicitly and disables duplicate activation while awaiting authoritative access", async () => {
   api.principal.mockResolvedValueOnce({ status: "missing" }).mockResolvedValue(snapshot);
   let finish!: (value: { ok: true }) => void;

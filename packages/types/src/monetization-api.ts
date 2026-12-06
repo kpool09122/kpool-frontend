@@ -1,31 +1,6 @@
 import { makeApi, Zodios, type ZodiosOptions } from "@zodios/core";
 import { z } from "zod";
 
-const KPool_Common_Uuid = z.string();
-const ProvisionMonetizationAccountRequestBody = z
-  .object({ accountId: KPool_Common_Uuid })
-  .passthrough();
-const MonetizationCapability = z.enum(["purchase", "sell", "receive_payout"]);
-const MonetizationAccountSummary = z
-  .object({
-    monetizationAccountIdentifier: KPool_Common_Uuid,
-    accountIdentifier: KPool_Common_Uuid,
-    capabilities: z.array(MonetizationCapability),
-    stripeCustomerId: z.string().nullish(),
-    stripeConnectedAccountId: z.string().nullish(),
-  })
-  .passthrough();
-const KPool_Common_ProblemDetails = z
-  .object({
-    type: z.string(),
-    status: z.number().int(),
-    title: z.string(),
-    detail: z.string(),
-    instance: z.string(),
-    code: z.string(),
-  })
-  .partial()
-  .passthrough();
 const AccountHolderType = z.enum(["individual", "company"]);
 const SyncPayoutAccountRequestBody = z
   .object({
@@ -40,6 +15,17 @@ const SyncPayoutAccountRequestBody = z
     isDefault: z.boolean().optional(),
   })
   .passthrough();
+const KPool_Common_ProblemDetails = z
+  .object({
+    type: z.string(),
+    status: z.number().int(),
+    title: z.string(),
+    detail: z.string(),
+    instance: z.string(),
+    code: z.string(),
+  })
+  .partial()
+  .passthrough();
 const SellerOnboardingCountryCode = z.enum(["JP", "KR", "US"]);
 const OnboardSellerRequestBody = z
   .object({
@@ -52,6 +38,13 @@ const OnboardSellerRequestBody = z
 const SellerOnboardingSummary = z
   .object({ onboardingUrl: z.string().nullable() })
   .partial()
+  .passthrough();
+const KPool_Common_Uuid = z.string();
+const PrincipalSummary = z
+  .object({
+    principalIdentifier: KPool_Common_Uuid.uuid(),
+    identityIdentifier: KPool_Common_Uuid.uuid(),
+  })
   .passthrough();
 const InvoiceLineRequestItem = z
   .object({
@@ -120,6 +113,15 @@ const RegisterPaymentMethodRequestBody = z
       .max(255)
       .regex(/^seti_[A-Za-z0-9]+$/),
   })
+  .passthrough();
+const PrepareCardRegistrationRequestBody = z
+  .object({ paymentMethodIdentifier: z.string().max(255).regex(/^pm_[A-Za-z0-9]{7,}$/) })
+  .passthrough();
+const CardAlreadyRegistered = z
+  .object({ registrationResult: z.literal("already_registered") })
+  .passthrough();
+const CardRegistrationPreparation = z
+  .object({ setupIntentIdentifier: z.string().regex(/^seti_[A-Za-z0-9]+$/), clientSecret: z.string().min(1) })
   .passthrough();
 const PaymentMethodType = z.literal("card");
 const PaymentMethodSummary = z
@@ -269,12 +271,6 @@ const PrincipalSnapshot = z
     policies: z.array(PrincipalPolicySummary),
   })
   .passthrough();
-const PrincipalSummary = z
-  .object({
-    principalIdentifier: KPool_Common_Uuid.uuid(),
-    identityIdentifier: KPool_Common_Uuid.uuid(),
-  })
-  .passthrough();
 const PaidAmountRequestItem = z
   .object({ amount: z.number().int(), currency: CurrencyCode })
   .passthrough();
@@ -309,18 +305,17 @@ const SettlementResultSummary = z
   })
   .passthrough();
 const KPool_Common_PrincipalStatusConflictProblem = KPool_Common_ProblemDetails;
+const MonetizationCapability = z.enum(["purchase", "sell", "receive_payout"]);
 
 export const schemas = {
-  KPool_Common_Uuid,
-  ProvisionMonetizationAccountRequestBody,
-  MonetizationCapability,
-  MonetizationAccountSummary,
-  KPool_Common_ProblemDetails,
   AccountHolderType,
   SyncPayoutAccountRequestBody,
+  KPool_Common_ProblemDetails,
   SellerOnboardingCountryCode,
   OnboardSellerRequestBody,
   SellerOnboardingSummary,
+  KPool_Common_Uuid,
+  PrincipalSummary,
   InvoiceLineRequestItem,
   CurrencyCode,
   InvoiceTaxLineRequestItem,
@@ -331,6 +326,9 @@ export const schemas = {
   RecordPaymentRequestBody,
   PrincipalGroupMember,
   RegisterPaymentMethodRequestBody,
+  PrepareCardRegistrationRequestBody,
+  CardAlreadyRegistered,
+  CardRegistrationPreparation,
   PaymentMethodType,
   PaymentMethodSummary,
   ArchivedPaymentMethodSummary,
@@ -348,7 +346,6 @@ export const schemas = {
   PrincipalPolicyStatement,
   PrincipalPolicySummary,
   PrincipalSnapshot,
-  PrincipalSummary,
   PaidAmountRequestItem,
   KPool_Common_DateString,
   SettleRevenueRequestBody,
@@ -356,61 +353,10 @@ export const schemas = {
   TransferStatus,
   SettlementResultSummary,
   KPool_Common_PrincipalStatusConflictProblem,
+  MonetizationCapability,
 };
 
 const endpoints = makeApi([
-  {
-    method: "post",
-    path: "/accounts",
-    alias: "MonetizationAccountOperations_provisionMonetizationAccount",
-    description: `Provision a monetization account for an existing account.`,
-    requestFormat: "json",
-    parameters: [
-      {
-        name: "body",
-        type: "Body",
-        schema: ProvisionMonetizationAccountRequestBody,
-      },
-    ],
-    response: MonetizationAccountSummary,
-    errors: [
-      {
-        status: 401,
-        description: `Access is unauthorized.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 409,
-        description: `The request conflicts with the current state of the server.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 419,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 422,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 429,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 500,
-        description: `Server error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 503,
-        description: `Service unavailable.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-    ],
-  },
   {
     method: "post",
     path: "/accounts/:monetizationAccountId/onboard-seller",
@@ -508,6 +454,51 @@ const endpoints = makeApi([
       },
       {
         status: 422,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "post",
+    path: "/activation",
+    alias: "ActivationOperations_activateMonetization",
+    description: `Explicitly enable Monetization for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires active direct membership. Creates an account-level monetization record with purchase capability when one does not exist. All members join Default with General; Account Owners also join Owners with Owner. Duplicate enrollment returns 409 without restoring status or permissions. Does not enable payment, billing or settlement APIs.`,
+    requestFormat: "json",
+    response: PrincipalSummary,
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 409,
+        description: `The request conflicts with the current state of the server.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 419,
         description: `Client error`,
         schema: KPool_Common_ProblemDetails,
       },
@@ -747,7 +738,7 @@ const endpoints = makeApi([
     method: "get",
     path: "/payment-methods",
     alias: "PaymentMethodOperations_listPaymentMethods",
-    description: `List only current cards for the effective Account, ordered by internal ID. Requires an active reachable Principal with payment_method_read permission. Empty registration is paymentMethods: []. Archive rows are excluded. No recent authentication is required to list.`,
+    description: `List only current cards for the effective Account, ordered by internal ID. Requires an active reachable Principal with payment_method_read permission. Empty registration is paymentMethods: []. Archive rows are excluded. Requires session-bound recent authentication (401 code recent_authentication_required).`,
     requestFormat: "json",
     response: z
       .object({ paymentMethods: z.array(PaymentMethodSummary) })
@@ -898,11 +889,10 @@ const endpoints = makeApi([
     method: "post",
     path: "/payment-methods/setup-intents",
     alias: "PaymentMethodOperations_prepareCardRegistration",
-    description: `Prepare card registration in the effective Account using a card-only off-session Stripe SetupIntent. Requires an active reachable Principal with card_registration_prepare permission and session-bound recent authentication (401 code recent_authentication_required). Customer is resolved or created by the server; no account/customer/type/card details are accepted. Use clientSecret only with Stripe.js confirmSetup, never in logs. Raw card number/CVC goes directly to Stripe. On 503 retry; Customer creation uses a stable account idempotency key.`,
+    description: `Compare a new unattached Stripe PaymentMethod against cards in the effective Account before creating a card-only off-session SetupIntent. Requires card_registration_prepare permission and recent authentication. Only the PaymentMethod identifier is accepted. A duplicate returns 200 without a SetupIntent. Otherwise use the returned clientSecret only with Stripe.js.`,
     requestFormat: "json",
-    response: z
-      .object({ setupIntentIdentifier: z.string(), clientSecret: z.string() })
-      .passthrough(),
+    parameters: [{ name: "body", type: "Body", schema: PrepareCardRegistrationRequestBody }],
+    response: z.union([CardAlreadyRegistered, CardRegistrationPreparation]),
     errors: [
       {
         status: 401,
@@ -915,7 +905,17 @@ const endpoints = makeApi([
         schema: KPool_Common_ProblemDetails,
       },
       {
+        status: 409,
+        description: `The request conflicts with the current state of the server.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
         status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
         description: `Client error`,
         schema: KPool_Common_ProblemDetails,
       },
@@ -1237,51 +1237,6 @@ const endpoints = makeApi([
       {
         status: 404,
         description: `The server cannot find the requested resource.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 429,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 500,
-        description: `Server error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 503,
-        description: `Service unavailable.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-    ],
-  },
-  {
-    method: "post",
-    path: "/principals",
-    alias: "PrincipalOperations_createPrincipal",
-    description: `Explicitly enable Monetization for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires active direct membership. All members join Default with General; Account Owners also join Owners with Owner. Duplicate enrollment returns 409 without restoring status or permissions. Does not enable payment, billing or settlement APIs.`,
-    requestFormat: "json",
-    response: PrincipalSummary,
-    errors: [
-      {
-        status: 401,
-        description: `Access is unauthorized.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 403,
-        description: `Access is forbidden.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 409,
-        description: `The request conflicts with the current state of the server.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 419,
-        description: `Client error`,
         schema: KPool_Common_ProblemDetails,
       },
       {

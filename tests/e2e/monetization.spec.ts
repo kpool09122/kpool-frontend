@@ -21,7 +21,7 @@ for (const [locale, menu, activate, manage, save, saved, status] of [
   const groups = [{ principalGroupIdentifier: groupId, accountIdentifier: account, name: "Owners", description: "Manage this account", isDefault: false, roleIdentifiers: [groupId], members: [member] }];
   let users = [member, successor];
   await page.route("**/api/monetization/principal/me", route => route.fulfill({ status: enabled ? 200 : 404, json: enabled ? principal : {} }));
-  await page.route("**/api/monetization/principals", route => { enabled = true; return route.fulfill({ status: 201, json: { principalIdentifier: principalId, identityIdentifier: actor } }); });
+  await page.route("**/api/monetization/activation", route => { enabled = true; return route.fulfill({ status: 201, json: { principalIdentifier: principalId, identityIdentifier: actor } }); });
   await page.route("**/api/monetization/principal-groups", route => route.fulfill({ json: { groups, users } }));
   await page.route("**/api/monetization/principal-groups/members", route => {
     const body = route.request().postDataJSON(); writes++;

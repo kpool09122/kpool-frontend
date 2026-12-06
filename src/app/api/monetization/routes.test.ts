@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET } from "./principal/me/route";
-import { POST } from "./principals/route";
+import { POST } from "./activation/route";
 import { GET as GROUPS } from "./principal-groups/route";
 import { PATCH } from "./principal-groups/members/route";
 const fetcher = vi.fn();
@@ -25,14 +25,15 @@ describe("Monetization BFF", () => {
   if (status === 500) expect(body.message).not.toContain("SQL");
  });
  it("requires authentication and rejects cross-site and missing-CSRF activation before fetch", async () => {
-  expect((await POST(request("principals", "POST", undefined, { cookie: "" }))).status).toBe(401);
-  expect((await POST(request("principals", "POST", undefined, { origin: "https://evil.test" }))).status).toBe(403);
-  expect((await POST(request("principals", "POST", undefined, { "x-xsrf-token": "" }))).status).toBe(419);
+  expect((await POST(request("activation", "POST", undefined, { cookie: "" }))).status).toBe(401);
+  expect((await POST(request("activation", "POST", undefined, { origin: "https://evil.test" }))).status).toBe(403);
+  expect((await POST(request("activation", "POST", undefined, { "x-xsrf-token": "" }))).status).toBe(419);
   expect(fetcher).not.toHaveBeenCalled();
  });
  it("accepts actual loopback origin and never forwards caller-selected identity/account", async () => {
   fetcher.mockResolvedValue(Response.json({ principalIdentifier: id, identityIdentifier: id }, { status: 201 }));
-  expect((await POST(request("principals", "POST", { accountIdentifier: "foreign" }))).status).toBe(201);
+  expect((await POST(request("activation", "POST", { accountIdentifier: "foreign" }))).status).toBe(201);
+  expect(fetcher).toHaveBeenCalledWith("http://backend.test/api/v1/monetization/activation", expect.objectContaining({ method: "POST" }));
   expect(fetcher.mock.calls[0][1]).not.toHaveProperty("body");
  });
  it("joins groups and all members (including members in no group)", async () => {
