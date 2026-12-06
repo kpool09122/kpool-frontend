@@ -97,6 +97,7 @@ it("prepares with only a Stripe reference, deletes one internal ID and permits z
         {
           setupIntentIdentifier: "seti_test",
           clientSecret: "seti_test_secret_private",
+          fingerprint: "stripe-only",
         },
         { status: 201 },
       ),
@@ -107,7 +108,12 @@ it("prepares with only a Stripe reference, deletes one internal ID and permits z
   expect((await prepare(req("POST"))).status).toBe(422);
   expect((await prepare(req("POST", { paymentMethodIdentifier: "pm_fixture", cvc: "private" }))).status).toBe(422);
   expect(fetch).not.toHaveBeenCalled();
-  expect((await prepare(req("POST", { paymentMethodIdentifier: "pm_fixture" }))).status).toBe(201);
+  const preparation = await prepare(req("POST", { paymentMethodIdentifier: "pm_fixture" }));
+  expect(preparation.status).toBe(201);
+  expect(await preparation.json()).toEqual({
+    setupIntentIdentifier: "seti_test",
+    clientSecret: "seti_test_secret_private",
+  });
   expect(fetch.mock.calls[0][1].body).toBe(JSON.stringify({ paymentMethodIdentifier: "pm_fixture" }));
   expect(
     (
@@ -121,14 +127,21 @@ it("prepares with only a Stripe reference, deletes one internal ID and permits z
   );
   expect(await (await GET(req())).json()).toEqual({ paymentMethods: [] });
 });
-it("forwards a duplicate preparation without returning a SetupIntent or a fingerprint", async () => {
+it("forwards a duplicate preparation as a conflict with a public code", async () => {
   vi.stubEnv("KPOOL_MONETIZATION_API_BASE_URL", "https://backend.example");
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
-    Response.json({ registrationResult: "already_registered", fingerprint: "stripe-only" }),
+    Response.json(
+      { code: "payment_method_already_exists", fingerprint: "stripe-only" },
+      { status: 409 },
+    ),
   ));
   const response = await prepare(req("POST", { paymentMethodIdentifier: "pm_fixture" }));
-  expect(response.status).toBe(200);
-  expect(await response.json()).toEqual({ registrationResult: "already_registered" });
+  expect(response.status).toBe(409);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual({
+    message: expect.any(String),
+    code: "payment_method_already_exists",
+  });
 });
 it("forwards the recent authentication requirement for the card list", async () => {
   vi.stubEnv("KPOOL_MONETIZATION_API_BASE_URL", "https://backend.example");

@@ -352,12 +352,12 @@ export function PaymentCardsPanel({
               stripeLoadFailed={message === "stripeFailed"}
               isCurrent={() => operation.current.alive && !denied}
               onComplete={(identifier) => run({ kind: "complete", identifier })}
-              onAlreadyRegistered={async () => {
-                setStripe(null);
-                await refresh("alreadyRegistered");
-              }}
               onPrepareFailure={(result) => {
                 setStripe(null);
+                if (result.status === 409 && result.code === "payment_method_already_exists") {
+                  void refresh("alreadyRegistered");
+                  return;
+                }
                 if (result.code === "recent_authentication_required") {
                   setPending({ kind: "prepare" });
                 }
@@ -454,7 +454,6 @@ function SecureCardForm({
   stripeLoadFailed,
   isCurrent,
   onComplete,
-  onAlreadyRegistered,
   onPrepareFailure,
   onClose,
   onCloseAutoFocus,
@@ -464,7 +463,6 @@ function SecureCardForm({
   stripeLoadFailed: boolean;
   isCurrent: () => boolean;
   onComplete: (identifier: string) => unknown;
-  onAlreadyRegistered: () => unknown;
   onPrepareFailure: (failure: CardFailure) => void;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
@@ -488,7 +486,7 @@ function SecureCardForm({
       },
     };
   });
-  const preparation = useRef<Extract<CardRegistrationPreparation, { clientSecret: string }> | null>(null);
+  const preparation = useRef<CardRegistrationPreparation | null>(null);
   const lock = useRef(false);
   const alive = useRef(false);
   useEffect(() => {
@@ -526,10 +524,6 @@ function SecureCardForm({
           if (!alive.current || !isCurrent()) return;
           if (!prepared.ok) {
             onPrepareFailure(prepared);
-            return;
-          }
-          if ("registrationResult" in prepared.data) {
-            await onAlreadyRegistered();
             return;
           }
           // Retry confirmation of the same card while this form stays open.

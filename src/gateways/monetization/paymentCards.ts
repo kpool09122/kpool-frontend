@@ -14,10 +14,8 @@ export const completeCardSchema =
   monetizationApiTypes.schemas.RegisterPaymentMethodRequestBody.strict();
 export const prepareCardRequestSchema =
   monetizationApiTypes.schemas.PrepareCardRegistrationRequestBody.strict();
-export const prepareCardSchema = z.union([
-  monetizationApiTypes.schemas.CardAlreadyRegistered.strip(),
-  monetizationApiTypes.schemas.CardRegistrationPreparation.strip(),
-]);
+export const prepareCardSchema =
+  monetizationApiTypes.schemas.CardRegistrationPreparation.strip();
 export type CardRegistrationPreparation = z.infer<typeof prepareCardSchema>;
 export type PaymentCard = z.infer<typeof paymentCardSchema>;
 export type CardFailure = { ok: false; status: number; code?: string };

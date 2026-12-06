@@ -1,3 +1,4 @@
+import { monetizationApiTypes } from "@kpool/types";
 import { afterEach, expect, it, vi } from "vitest";
 import { hasCardPermission, paymentCardsApi } from "./paymentCards";
 import { principalSchema } from "./monetizationPrincipal";
@@ -37,6 +38,24 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+it("validates a prepared SetupIntent and a duplicate conflict with the generated schemas", () => {
+  const endpoint = monetizationApiTypes.monetizationApi.api.find(
+    ({ alias }) => alias === "PaymentMethodOperations_prepareCardRegistration",
+  );
+  const response = endpoint?.response;
+  const conflict = endpoint?.errors.find(({ status }) => status === 409);
+  const duplicate = { code: "payment_method_already_exists" };
+  const prepared = {
+    setupIntentIdentifier: "seti_fixture",
+    clientSecret: "fixture_secret",
+  };
+
+  expect(response?.safeParse(prepared)).toEqual({ success: true, data: prepared });
+  expect(response?.safeParse({ ...prepared, clientSecret: "" }).success).toBe(false);
+  expect(response?.safeParse(duplicate).success).toBe(false);
+  expect(conflict?.schema.safeParse(duplicate)).toEqual({ success: true, data: duplicate });
+  expect(conflict?.schema.safeParse({ code: "unknown_conflict" }).success).toBe(false);
 });
 it("accepts actual backend card actions without using group management as authorization", () => {
   const parsed = principalSchema.safeParse(principal);

@@ -136,6 +136,25 @@ const PrepareCardRegistrationRequestBody = z
       .regex(/^pm_[A-Za-z0-9]{7,}$/),
   })
   .passthrough();
+const CardRegistrationPreparation = z
+  .object({
+    setupIntentIdentifier: z.string().regex(/^seti_[A-Za-z0-9]+$/),
+    clientSecret: z.string().min(1),
+  })
+  .passthrough();
+const PrepareCardRegistrationConflictProblem = z
+  .object({
+    type: z.string().optional(),
+    status: z.number().int().optional(),
+    title: z.string().optional(),
+    detail: z.string().optional(),
+    instance: z.string().optional(),
+    code: z.enum([
+      "payment_method_already_exists",
+      "card_registration_rejected",
+    ]),
+  })
+  .passthrough();
 const ArchivedPaymentMethodSummary = z
   .object({
     paymentMethodIdentifier: KPool_Common_Uuid.uuid(),
@@ -328,6 +347,8 @@ export const schemas = {
   PaymentMethodType,
   PaymentMethodSummary,
   PrepareCardRegistrationRequestBody,
+  CardRegistrationPreparation,
+  PrepareCardRegistrationConflictProblem,
   ArchivedPaymentMethodSummary,
   AuthorizePaymentRequestBody,
   PaymentStatus,
@@ -886,7 +907,7 @@ const endpoints = makeApi([
     method: "post",
     path: "/payment-methods/setup-intents",
     alias: "PaymentMethodOperations_prepareCardRegistration",
-    description: `Compare a new unattached Stripe PaymentMethod against cards in the effective Account before creating a card-only off-session SetupIntent. Requires card_registration_prepare permission and recent authentication. Only the PaymentMethod identifier is accepted. A duplicate returns 200 without a SetupIntent. Otherwise use the returned clientSecret only with Stripe.js.`,
+    description: `Compare a new unattached Stripe PaymentMethod against cards in the effective Account before creating a card-only off-session SetupIntent. Requires card_registration_prepare permission and recent authentication. Only the PaymentMethod identifier is accepted. A duplicate returns 409 with code payment_method_already_exists without creating a SetupIntent. Otherwise use the returned clientSecret only with Stripe.js.`,
     requestFormat: "json",
     parameters: [
       {
@@ -902,9 +923,7 @@ const endpoints = makeApi([
           .passthrough(),
       },
     ],
-    response: z
-      .object({ registrationResult: z.literal("already_registered") })
-      .passthrough(),
+    response: CardRegistrationPreparation,
     errors: [
       {
         status: 401,
@@ -919,7 +938,7 @@ const endpoints = makeApi([
       {
         status: 409,
         description: `The request conflicts with the current state of the server.`,
-        schema: KPool_Common_ProblemDetails,
+        schema: PrepareCardRegistrationConflictProblem,
       },
       {
         status: 419,
