@@ -25,7 +25,7 @@ describe("Monetization gateway", () => {
  it("enables only on explicit POST without sending account or identity selection", async () => {
   const fetchAdapter = vi.fn().mockResolvedValue(Response.json({ principalIdentifier: principal.principalIdentifier, identityIdentifier: principal.identityIdentifier }));
   expect(await activateMonetization({ fetchAdapter })).toEqual({ ok: true });
-  expect(fetchAdapter).toHaveBeenCalledWith("/api/monetization/principals", expect.objectContaining({ method: "POST", credentials: "include" }));
+  expect(fetchAdapter).toHaveBeenCalledWith("/api/monetization/activation", expect.objectContaining({ method: "POST", credentials: "include" }));
   expect(fetchAdapter.mock.calls[0][1]).not.toHaveProperty("body");
  });
  it("reports duplicate enrollment for authoritative refetch, not reactivation", async () => {

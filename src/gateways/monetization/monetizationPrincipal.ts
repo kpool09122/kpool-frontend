@@ -53,7 +53,7 @@ export const getMonetizationPrincipal = async ({ fetchAdapter = browserApiFetch,
 };
 export const activateMonetization = async ({ fetchAdapter = browserApiFetch }: { fetchAdapter?: typeof fetch } = {}) => {
   try {
-    const response = await fetchAdapter("/api/monetization/principals", { method: "POST", credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
+    const response = await fetchAdapter("/api/monetization/activation", { method: "POST", credentials: "include", cache: "no-store", headers: { Accept: "application/json" } });
     if (!response.ok) return { ok: false as const, status: response.status };
     const parsed = createdPrincipalSchema.safeParse(await readApiErrorBody(response));
     return parsed.success ? { ok: true as const } : { ok: false as const, status: 502 };
