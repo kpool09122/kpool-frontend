@@ -114,15 +114,6 @@ const RegisterPaymentMethodRequestBody = z
       .regex(/^seti_[A-Za-z0-9]+$/),
   })
   .passthrough();
-const PrepareCardRegistrationRequestBody = z
-  .object({ paymentMethodIdentifier: z.string().max(255).regex(/^pm_[A-Za-z0-9]{7,}$/) })
-  .passthrough();
-const CardAlreadyRegistered = z
-  .object({ registrationResult: z.literal("already_registered") })
-  .passthrough();
-const CardRegistrationPreparation = z
-  .object({ setupIntentIdentifier: z.string().regex(/^seti_[A-Za-z0-9]+$/), clientSecret: z.string().min(1) })
-  .passthrough();
 const PaymentMethodType = z.literal("card");
 const PaymentMethodSummary = z
   .object({
@@ -135,6 +126,14 @@ const PaymentMethodSummary = z
     isDefault: z.boolean(),
     status: z.enum(["active", "inactive"]),
     archivedAt: z.string().datetime({ offset: true }).nullable(),
+  })
+  .passthrough();
+const PrepareCardRegistrationRequestBody = z
+  .object({
+    paymentMethodIdentifier: z
+      .string()
+      .max(255)
+      .regex(/^pm_[A-Za-z0-9]{7,}$/),
   })
   .passthrough();
 const ArchivedPaymentMethodSummary = z
@@ -326,11 +325,9 @@ export const schemas = {
   RecordPaymentRequestBody,
   PrincipalGroupMember,
   RegisterPaymentMethodRequestBody,
-  PrepareCardRegistrationRequestBody,
-  CardAlreadyRegistered,
-  CardRegistrationPreparation,
   PaymentMethodType,
   PaymentMethodSummary,
+  PrepareCardRegistrationRequestBody,
   ArchivedPaymentMethodSummary,
   AuthorizePaymentRequestBody,
   PaymentStatus,
@@ -891,8 +888,23 @@ const endpoints = makeApi([
     alias: "PaymentMethodOperations_prepareCardRegistration",
     description: `Compare a new unattached Stripe PaymentMethod against cards in the effective Account before creating a card-only off-session SetupIntent. Requires card_registration_prepare permission and recent authentication. Only the PaymentMethod identifier is accepted. A duplicate returns 200 without a SetupIntent. Otherwise use the returned clientSecret only with Stripe.js.`,
     requestFormat: "json",
-    parameters: [{ name: "body", type: "Body", schema: PrepareCardRegistrationRequestBody }],
-    response: z.union([CardAlreadyRegistered, CardRegistrationPreparation]),
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: z
+          .object({
+            paymentMethodIdentifier: z
+              .string()
+              .max(255)
+              .regex(/^pm_[A-Za-z0-9]{7,}$/),
+          })
+          .passthrough(),
+      },
+    ],
+    response: z
+      .object({ registrationResult: z.literal("already_registered") })
+      .passthrough(),
     errors: [
       {
         status: 401,
