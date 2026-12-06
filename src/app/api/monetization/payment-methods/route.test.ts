@@ -34,7 +34,7 @@ afterEach(() => {
 });
 it("uses effective-account routes and forwards only the completion reference, not card data", async () => {
   vi.stubEnv("KPOOL_MONETIZATION_API_BASE_URL", "https://backend.example");
-  const fetch = vi.fn().mockResolvedValue(Response.json(card));
+  const fetch = vi.fn().mockResolvedValue(Response.json({ ...card, registrationResult: "already_registered", fingerprint: "stripe-only" }));
   vi.stubGlobal("fetch", fetch);
   const response = await POST(
     req("POST", {
@@ -46,9 +46,9 @@ it("uses effective-account routes and forwards only the completion reference, no
   );
   expect(response.status).toBe(422);
   expect(fetch).not.toHaveBeenCalled();
-  expect(
-    (await POST(req("POST", { setupIntentIdentifier: "seti_test" }))).status,
-  ).toBe(200);
+  const completion = await POST(req("POST", { setupIntentIdentifier: "seti_test" }));
+  expect(completion.status).toBe(200);
+  expect(await completion.json()).toEqual({ ...card, registrationResult: "already_registered" });
   expect(fetch).toHaveBeenCalledWith(
     "https://backend.example/api/v1/monetization/payment-methods",
     expect.objectContaining({

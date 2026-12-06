@@ -7,6 +7,8 @@ import type { MonetizationPrincipal } from "./monetizationPrincipal";
 // Strip passthrough properties at the private browser boundary. Only masked fields cross it.
 export const paymentCardSchema =
   monetizationApiTypes.schemas.PaymentMethodSummary.strip();
+export const cardRegistrationResultSchema =
+  monetizationApiTypes.schemas.RegisterPaymentMethodResult.strip();
 export const paymentCardsSchema = z.object({
   paymentMethods: z.array(paymentCardSchema),
 });
@@ -110,7 +112,7 @@ export const paymentCardsApi = {
     requestCard("", "GET", paymentCardsSchema, undefined, signal),
   prepare: () => requestCard("/setup-intents", "POST", prepareCardSchema),
   complete: (setupIntentIdentifier: string) =>
-    requestCard("", "POST", paymentCardSchema, { setupIntentIdentifier }),
+    requestCard("", "POST", cardRegistrationResultSchema, { setupIntentIdentifier }),
   delete: (identifier: string) =>
     requestCard(`/${encodeURIComponent(identifier)}`, "DELETE", z.undefined()),
 };

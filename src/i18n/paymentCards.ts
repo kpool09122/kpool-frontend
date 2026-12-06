@@ -13,6 +13,8 @@ export type PaymentCardsLabels = {
   loading: string;
   busy: string;
   saved: string;
+  alreadyRegistered: string;
+  updated: string;
   deleted: string;
   failed: string;
   forbidden: string;
@@ -45,6 +47,8 @@ export const paymentCardsDictionaries: Record<Locale, PaymentCardsLabels> = {
     loading: "カードを読み込み中…",
     busy: "処理中…",
     saved: "カードを登録しました。",
+    alreadyRegistered: "このカードはすでに登録されています。",
+    updated: "カードを更新しました。",
     deleted: "カードを削除しました。",
     failed: "処理できませんでした。時間をおいて再試行してください。",
     forbidden: "カードを操作する権限がありません。",
@@ -81,6 +85,8 @@ export const paymentCardsDictionaries: Record<Locale, PaymentCardsLabels> = {
     loading: "Loading cards…",
     busy: "Working…",
     saved: "Card registered.",
+    alreadyRegistered: "This card is already registered.",
+    updated: "Card updated.",
     deleted: "Card deleted.",
     failed: "Could not complete the operation. Please retry later.",
     forbidden: "You do not have permission to manage cards.",
@@ -114,6 +120,8 @@ export const paymentCardsDictionaries: Record<Locale, PaymentCardsLabels> = {
     loading: "카드 불러오는 중…",
     busy: "처리 중…",
     saved: "카드를 등록했습니다.",
+    alreadyRegistered: "이미 등록된 카드입니다.",
+    updated: "카드를 갱신했습니다.",
     deleted: "카드를 삭제했습니다.",
     failed: "처리하지 못했습니다. 잠시 후 다시 시도해 주세요.",
     forbidden: "카드를 관리할 권한이 없습니다.",

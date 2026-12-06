@@ -26,6 +26,11 @@ import {
 import type { PaymentCardsLabels } from "@/i18n/paymentCards";
 const button =
   "rounded-lg border border-stroke-subtle px-4 py-2 text-sm font-semibold disabled:opacity-50";
+const registrationMessages = {
+  registered: "saved",
+  already_registered: "alreadyRegistered",
+  updated: "updated",
+} as const;
 export function PaymentCardsPanel({
   scope,
   accountIdentifier,
@@ -111,25 +116,18 @@ export function PaymentCardsPanel({
       setMessage(null);
     } else setMessage(fallback);
   };
-  const refresh = async (committed?: "save" | "delete") => {
+  const refresh = async (committed?: "saved" | "alreadyRegistered" | "updated" | "deleted") => {
     const token = operation.current;
     const result = await list.refetch();
     if (!token.alive) return;
-    if (result.data?.ok)
-      setMessage(
-        committed === "save"
-          ? "saved"
-          : committed === "delete"
-            ? "deleted"
-            : null,
-      );
+    if (result.data?.ok) setMessage(committed ?? null);
     else if (result.data)
       failure(
         result.data,
-        committed === "save"
-          ? "savedRefreshFailed"
-          : committed === "delete"
-            ? "deletedRefreshFailed"
+        committed === "deleted"
+          ? "deletedRefreshFailed"
+          : committed === "saved" || committed === "updated"
+            ? "savedRefreshFailed"
             : "failed",
       );
   };
@@ -200,7 +198,11 @@ export function PaymentCardsPanel({
     } else {
       setSetup(null);
       setStripe(null);
-      await refresh(action.kind === "complete" ? "save" : "delete");
+      if (action.kind === "delete") {
+        await refresh("deleted");
+      } else if (result.data && "registrationResult" in result.data) {
+        await refresh(registrationMessages[result.data.registrationResult]);
+      }
     }
     if (token.alive) {
       token.busy = false;

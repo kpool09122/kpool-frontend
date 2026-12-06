@@ -135,6 +135,9 @@ const PaymentMethodSummary = z
     archivedAt: z.string().datetime({ offset: true }).nullable(),
   })
   .passthrough();
+const RegisterPaymentMethodResult = PaymentMethodSummary.extend({
+  registrationResult: z.enum(["registered", "already_registered", "updated"]),
+});
 const ArchivedPaymentMethodSummary = z
   .object({
     paymentMethodIdentifier: KPool_Common_Uuid.uuid(),
@@ -333,6 +336,7 @@ export const schemas = {
   RegisterPaymentMethodRequestBody,
   PaymentMethodType,
   PaymentMethodSummary,
+  RegisterPaymentMethodResult,
   ArchivedPaymentMethodSummary,
   AuthorizePaymentRequestBody,
   PaymentStatus,
@@ -699,7 +703,7 @@ const endpoints = makeApi([
           .passthrough(),
       },
     ],
-    response: PaymentMethodSummary,
+    response: RegisterPaymentMethodResult,
     errors: [
       {
         status: 401,

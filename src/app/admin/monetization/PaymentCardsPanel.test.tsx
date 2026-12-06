@@ -128,7 +128,7 @@ beforeEach(() => {
         clientSecret: "seti_fixture_secret_PRIVATE",
       },
     });
-  mocks.complete.mockReset().mockResolvedValue({ ok: true, data: card });
+  mocks.complete.mockReset().mockResolvedValue({ ok: true, data: { ...card, registrationResult: "registered" } });
   mocks.delete.mockReset().mockResolvedValue({ ok: true });
   mocks.confirm
     .mockReset()
@@ -167,12 +167,28 @@ it("shows empty state, confirms with Stripe and waits for authoritative backend 
   );
   expect(screen.queryByText(t.saved)).not.toBeInTheDocument();
   mocks.list.mockResolvedValue({ ok: true, data: { paymentMethods: [card] } });
-  await act(async () => complete({ ok: true, data: card }));
+  await act(async () => complete({ ok: true, data: { ...card, registrationResult: "registered" } }));
   expect(await screen.findByText(t.saved)).toBeInTheDocument();
   expect(screen.getByText(/4242/)).toBeInTheDocument();
   expect(JSON.stringify(mocks.complete.mock.calls)).not.toContain("secret");
   expect(sessionStorage.length).toBe(0);
   view.unmount();
+});
+it.each([
+  { registrationResult: "already_registered", label: t.alreadyRegistered, expYear: 2030 },
+  { registrationResult: "updated", label: t.updated, expYear: 2033 },
+])("shows the $registrationResult outcome and keeps one card", async ({ registrationResult, label, expYear }) => {
+  const savedCard = { ...card, expYear };
+  mocks.list.mockResolvedValueOnce({ ok: true, data: { paymentMethods: [card] } })
+    .mockResolvedValue({ ok: true, data: { paymentMethods: [savedCard] } });
+  mocks.complete.mockResolvedValue({ ok: true, data: { ...savedCard, registrationResult } });
+  render(panel());
+  await start();
+  fireEvent.click(screen.getByRole("button", { name: t.save }));
+  expect(await screen.findByText(label)).toBeVisible();
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.getByText(/4242/)).toBeVisible();
+  expect(screen.getByText(new RegExp(`12/${expYear}`))).toBeVisible();
 });
 it("deletes only the confirmed card then the final card to reach zero", async () => {
   const second = {
@@ -233,7 +249,7 @@ it.each(["authentication_failure", "authentication_canceled"])(
 it("retries failed completion without confirming Stripe or creating another intent", async () => {
   mocks.complete
     .mockResolvedValueOnce({ ok: false, status: 503 })
-    .mockResolvedValue({ ok: true, data: card });
+    .mockResolvedValue({ ok: true, data: { ...card, registrationResult: "registered" } });
   render(panel());
   await start();
   fireEvent.click(screen.getByRole("button", { name: t.save }));

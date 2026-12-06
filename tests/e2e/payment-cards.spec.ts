@@ -130,7 +130,7 @@ for (const locale of ["ja", "en", "ko"] as const)
             last4: "5556",
           },
         ];
-        return route.fulfill({ json: cards[2] });
+        return route.fulfill({ json: { ...cards[2], registrationResult: "registered" } });
       });
       await page.route("**/api/monetization/payment-methods/*", (route) => {
         expect(route.request().method()).toBe("DELETE");
