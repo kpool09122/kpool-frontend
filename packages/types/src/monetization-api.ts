@@ -114,6 +114,15 @@ const RegisterPaymentMethodRequestBody = z
       .regex(/^seti_[A-Za-z0-9]+$/),
   })
   .passthrough();
+const PrepareCardRegistrationRequestBody = z
+  .object({ paymentMethodIdentifier: z.string().max(255).regex(/^pm_[A-Za-z0-9]{7,}$/) })
+  .passthrough();
+const CardAlreadyRegistered = z
+  .object({ registrationResult: z.literal("already_registered") })
+  .passthrough();
+const CardRegistrationPreparation = z
+  .object({ setupIntentIdentifier: z.string().regex(/^seti_[A-Za-z0-9]+$/), clientSecret: z.string().min(1) })
+  .passthrough();
 const PaymentMethodType = z.literal("card");
 const PaymentMethodSummary = z
   .object({
@@ -128,9 +137,6 @@ const PaymentMethodSummary = z
     archivedAt: z.string().datetime({ offset: true }).nullable(),
   })
   .passthrough();
-const RegisterPaymentMethodResult = PaymentMethodSummary.extend({
-  registrationResult: z.enum(["registered", "already_registered", "updated"]),
-});
 const ArchivedPaymentMethodSummary = z
   .object({
     paymentMethodIdentifier: KPool_Common_Uuid.uuid(),
@@ -320,9 +326,11 @@ export const schemas = {
   RecordPaymentRequestBody,
   PrincipalGroupMember,
   RegisterPaymentMethodRequestBody,
+  PrepareCardRegistrationRequestBody,
+  CardAlreadyRegistered,
+  CardRegistrationPreparation,
   PaymentMethodType,
   PaymentMethodSummary,
-  RegisterPaymentMethodResult,
   ArchivedPaymentMethodSummary,
   AuthorizePaymentRequestBody,
   PaymentStatus,
@@ -682,7 +690,7 @@ const endpoints = makeApi([
           .passthrough(),
       },
     ],
-    response: RegisterPaymentMethodResult,
+    response: PaymentMethodSummary,
     errors: [
       {
         status: 401,
@@ -730,7 +738,7 @@ const endpoints = makeApi([
     method: "get",
     path: "/payment-methods",
     alias: "PaymentMethodOperations_listPaymentMethods",
-    description: `List only current cards for the effective Account, ordered by internal ID. Requires an active reachable Principal with payment_method_read permission. Empty registration is paymentMethods: []. Archive rows are excluded. No recent authentication is required to list.`,
+    description: `List only current cards for the effective Account, ordered by internal ID. Requires an active reachable Principal with payment_method_read permission. Empty registration is paymentMethods: []. Archive rows are excluded. Requires session-bound recent authentication (401 code recent_authentication_required).`,
     requestFormat: "json",
     response: z
       .object({ paymentMethods: z.array(PaymentMethodSummary) })
@@ -881,11 +889,10 @@ const endpoints = makeApi([
     method: "post",
     path: "/payment-methods/setup-intents",
     alias: "PaymentMethodOperations_prepareCardRegistration",
-    description: `Prepare card registration in the effective Account using a card-only off-session Stripe SetupIntent. Requires an active reachable Principal with card_registration_prepare permission and session-bound recent authentication (401 code recent_authentication_required). Customer is resolved or created by the server; no account/customer/type/card details are accepted. Use clientSecret only with Stripe.js confirmSetup, never in logs. Raw card number/CVC goes directly to Stripe. On 503 retry; Customer creation uses a stable account idempotency key.`,
+    description: `Compare a new unattached Stripe PaymentMethod against cards in the effective Account before creating a card-only off-session SetupIntent. Requires card_registration_prepare permission and recent authentication. Only the PaymentMethod identifier is accepted. A duplicate returns 200 without a SetupIntent. Otherwise use the returned clientSecret only with Stripe.js.`,
     requestFormat: "json",
-    response: z
-      .object({ setupIntentIdentifier: z.string(), clientSecret: z.string() })
-      .passthrough(),
+    parameters: [{ name: "body", type: "Body", schema: PrepareCardRegistrationRequestBody }],
+    response: z.union([CardAlreadyRegistered, CardRegistrationPreparation]),
     errors: [
       {
         status: 401,
@@ -898,7 +905,17 @@ const endpoints = makeApi([
         schema: KPool_Common_ProblemDetails,
       },
       {
+        status: 409,
+        description: `The request conflicts with the current state of the server.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
         status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
         description: `Client error`,
         schema: KPool_Common_ProblemDetails,
       },

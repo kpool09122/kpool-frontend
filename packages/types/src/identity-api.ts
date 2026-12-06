@@ -1630,6 +1630,7 @@ const endpoints = makeApi([
           "withdrawal",
           "external-connections",
           "authorization",
+          "payment-cards",
         ]),
       },
     ],

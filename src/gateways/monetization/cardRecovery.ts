@@ -15,7 +15,6 @@ const recoverySchema = z.object({
   scope: z.string(),
   operation: operationSchema,
   expires: z.number(),
-  redirect: z.boolean(),
 });
 export const paymentCardScope = (identity: AuthenticatedIdentitySummary) =>
   JSON.stringify([
@@ -34,7 +33,6 @@ export function saveCardRecovery(scope: string, operation: CardOperation) {
         scope,
         operation,
         expires: Date.now() + 600000,
-        redirect: true,
       }),
     );
     return true;
@@ -58,19 +56,6 @@ export function readCardRecovery(scope: string) {
     return parsed.data;
   } catch {
     return null;
-  }
-}
-export function consumeCardRecoveryRedirect(scope: string) {
-  const recovery = readCardRecovery(scope);
-  if (!recovery?.redirect) return false;
-  try {
-    sessionStorage.setItem(
-      key,
-      JSON.stringify({ ...recovery, redirect: false }),
-    );
-    return true;
-  } catch {
-    return false;
   }
 }
 export function clearCardRecovery() {

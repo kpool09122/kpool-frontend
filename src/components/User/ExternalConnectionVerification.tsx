@@ -7,14 +7,14 @@ import { RecentAuthenticationDialog } from "@/components/User/RecentAuthenticati
 import { performRecentAuthentication, type RecentAuthenticationMethod } from "@/gateways/auth/recentAuthentication";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { webAuthnBrowserAdapter } from "@/gateways/auth/webAuthnBrowserAdapter";
-import { passkeyBrowserApi } from "@/gateways/identity/passkeyBrowserApi";
+import { passkeyBrowserApi, type StepUpReturnDestination } from "@/gateways/identity/passkeyBrowserApi";
 import { useI18n } from "@/i18n/I18nProvider";
 import { oauthConnectionsDictionaries } from "@/i18n/oauthConnections";
 
 const defaultNavigate = (url: string) => window.location.assign(url);
 
 export function ExternalConnectionVerification({ returnTo, onVerified, beforeRedirect, navigate = defaultNavigate, panels, verificationMessage }: {
-  returnTo: "external-connections" | "authorization";
+  returnTo: StepUpReturnDestination;
   onVerified: () => unknown;
   verificationMessage?: string;
   beforeRedirect?: () => boolean | void;

@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import {
   completeCardSchema,
-  cardRegistrationResultSchema,
+  paymentCardSchema,
   paymentCardsSchema,
 } from "@/gateways/monetization/paymentCards";
 import { json, validateSession } from "../routeSupport";
@@ -14,6 +14,6 @@ export async function POST(request: NextRequest) {
   const payload = await request.json().catch(() => null);
   const parsed = completeCardSchema.safeParse(payload);
   return parsed.success
-    ? forwardCard(request, "", cardRegistrationResultSchema, "POST", parsed.data)
+    ? forwardCard(request, "", paymentCardSchema, "POST", parsed.data)
     : json({ message: "Invalid card completion reference." }, 422);
 }

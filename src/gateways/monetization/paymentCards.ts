@@ -7,23 +7,18 @@ import type { MonetizationPrincipal } from "./monetizationPrincipal";
 // Strip passthrough properties at the private browser boundary. Only masked fields cross it.
 export const paymentCardSchema =
   monetizationApiTypes.schemas.PaymentMethodSummary.strip();
-export const cardRegistrationResultSchema =
-  monetizationApiTypes.schemas.RegisterPaymentMethodResult.strip();
 export const paymentCardsSchema = z.object({
   paymentMethods: z.array(paymentCardSchema),
 });
 export const completeCardSchema =
   monetizationApiTypes.schemas.RegisterPaymentMethodRequestBody.strict();
-export const prepareCardSchema = monetizationApiTypes.monetizationApi.api
-  .find(
-    (endpoint) =>
-      endpoint.alias === "PaymentMethodOperations_prepareCardRegistration",
-  )!
-  .response.strip()
-  .extend({
-    setupIntentIdentifier: z.string().regex(/^seti_[A-Za-z0-9]+$/),
-    clientSecret: z.string().min(1),
-  });
+export const prepareCardRequestSchema =
+  monetizationApiTypes.schemas.PrepareCardRegistrationRequestBody.strict();
+export const prepareCardSchema = z.union([
+  monetizationApiTypes.schemas.CardAlreadyRegistered.strip(),
+  monetizationApiTypes.schemas.CardRegistrationPreparation.strip(),
+]);
+export type CardRegistrationPreparation = z.infer<typeof prepareCardSchema>;
 export type PaymentCard = z.infer<typeof paymentCardSchema>;
 export type CardFailure = { ok: false; status: number; code?: string };
 export type CardResult<T> = { ok: true; data: T } | CardFailure;
@@ -110,9 +105,10 @@ async function requestCard<T>(
 export const paymentCardsApi = {
   list: (signal?: AbortSignal) =>
     requestCard("", "GET", paymentCardsSchema, undefined, signal),
-  prepare: () => requestCard("/setup-intents", "POST", prepareCardSchema),
+  prepare: (paymentMethodIdentifier: string) =>
+    requestCard("/setup-intents", "POST", prepareCardSchema, { paymentMethodIdentifier }),
   complete: (setupIntentIdentifier: string) =>
-    requestCard("", "POST", cardRegistrationResultSchema, { setupIntentIdentifier }),
+    requestCard("", "POST", paymentCardSchema, { setupIntentIdentifier }),
   delete: (identifier: string) =>
     requestCard(`/${encodeURIComponent(identifier)}`, "DELETE", z.undefined()),
 };

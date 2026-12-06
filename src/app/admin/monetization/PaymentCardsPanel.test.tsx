@@ -1,5 +1,4 @@
 import { loadStripe } from "@stripe/stripe-js/pure";
-import { useEffect } from "react";
 import {
   act,
   cleanup,
@@ -19,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(),
   complete: vi.fn(),
   delete: vi.fn(),
+  createPaymentMethod: vi.fn(),
   confirm: vi.fn(),
   refresh: vi.fn(),
   verified: null as null | (() => unknown),
@@ -30,17 +30,21 @@ vi.mock("@/gateways/monetization/paymentCards", async (load) => ({
 vi.mock("@stripe/stripe-js/pure", () => ({
   loadStripe: vi.fn().mockResolvedValue({}),
 }));
-vi.mock("@stripe/react-stripe-js", () => ({
-  Elements: ({ children }: { children: React.ReactNode }) => children,
-  CardElement: ({ onReady }: { onReady: () => void }) => {
-    useEffect(() => {
-      onReady();
-    }, [onReady]);
-    return <div aria-label="Stripe secure card input" />;
-  },
-  useStripe: () => ({ confirmCardSetup: mocks.confirm }),
-  useElements: () => ({ getElement: () => ({}) }),
-}));
+vi.mock("@stripe/react-stripe-js", () => {
+  function StripeInput({ onChange }: { onChange: (event: { complete: boolean }) => void }) {
+    return <input onChange={(event) => onChange({ complete: event.currentTarget.value === "complete" })} />;
+  }
+  return {
+    Elements: ({ children }: { children: React.ReactNode }) => children,
+    CardNumberElement: StripeInput,
+    CardExpiryElement: StripeInput,
+    CardCvcElement: StripeInput,
+    useStripe: () => ({ createPaymentMethod: mocks.createPaymentMethod, confirmCardSetup: mocks.confirm }),
+    useElements: () => ({
+      getElement: (element: string) => element === "cardNumber" ? { type: element } : null,
+    }),
+  };
+});
 vi.mock("@/components/User/ExternalConnectionVerification", () => ({
   ExternalConnectionVerification: ({
     onVerified,
@@ -128,8 +132,11 @@ beforeEach(() => {
         clientSecret: "seti_fixture_secret_PRIVATE",
       },
     });
-  mocks.complete.mockReset().mockResolvedValue({ ok: true, data: { ...card, registrationResult: "registered" } });
+  mocks.complete.mockReset().mockResolvedValue({ ok: true, data: card });
   mocks.delete.mockReset().mockResolvedValue({ ok: true });
+  mocks.createPaymentMethod.mockReset().mockResolvedValue({
+    paymentMethod: { id: "pm_fixture" },
+  });
   mocks.confirm
     .mockReset()
     .mockResolvedValue({
@@ -145,11 +152,49 @@ async function start() {
   const add = await screen.findByRole("button", { name: t.add });
   await waitFor(() => expect(add).toBeEnabled());
   fireEvent.click(add);
-  await screen.findByLabelText("Stripe secure card input");
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: t.save })).toBeEnabled(),
-  );
+  const dialog = await screen.findByRole("dialog", { name: t.add });
+  const submit = within(dialog).getByRole("button", { name: t.save });
+  expect(submit).toBeDisabled();
+  for (const name of [t.cardNumber, t.expiry, t.securityCode]) {
+    expect(submit).toBeDisabled();
+    const field = within(dialog).getByRole("group", { name });
+    fireEvent.change(within(field).getByRole("textbox"), { target: { value: "complete" } });
+  }
+  expect(submit).toBeEnabled();
 }
+it("closes the add-card dialog without submitting and returns to the add button", async () => {
+  render(panel());
+  await start();
+  const dialog = screen.getByRole("dialog", { name: t.add });
+  expect(within(dialog).queryByRole("button", { name: t.cancel })).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button", { name: t.close }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByText(t.empty)).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: t.add })).toHaveFocus());
+  expect(mocks.createPaymentMethod).not.toHaveBeenCalled();
+  expect(mocks.prepare).not.toHaveBeenCalled();
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.complete).not.toHaveBeenCalled();
+});
+it("shows only verification until the server allows the list to be read", async () => {
+  const required = { ok: false, status: 401, code: "recent_authentication_required" };
+  mocks.list.mockResolvedValueOnce(required).mockResolvedValueOnce(required)
+    .mockResolvedValue({ ok: true, data: { paymentMethods: [card] } });
+  render(panel());
+  const verify = await screen.findByRole("button", { name: "Verify" });
+  expect(screen.queryByRole("button", { name: t.add })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: t.remove })).not.toBeInTheDocument();
+  expect(screen.queryByText(t.empty)).not.toBeInTheDocument();
+
+  fireEvent.click(verify);
+  await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("button", { name: t.add })).not.toBeInTheDocument();
+  fireEvent.click(verify);
+  expect(await screen.findByRole("button", { name: t.add })).toBeEnabled();
+  expect(screen.getByRole("button", { name: t.remove })).toBeVisible();
+  expect(mocks.prepare).not.toHaveBeenCalled();
+  expect(mocks.delete).not.toHaveBeenCalled();
+});
 it("shows empty state, confirms with Stripe and waits for authoritative backend completion", async () => {
   let complete!: (v: unknown) => void;
   mocks.complete.mockImplementation(
@@ -160,41 +205,72 @@ it("shows empty state, confirms with Stripe and waits for authoritative backend 
   );
   const view = render(panel());
   await screen.findByText(t.empty);
+  expect(screen.queryByRole("button", { name: "一覧を更新" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: t.retry })).not.toBeInTheDocument();
   await start();
   fireEvent.click(screen.getByRole("button", { name: t.save }));
   await waitFor(() =>
     expect(mocks.complete).toHaveBeenCalledWith("seti_fixture"),
   );
+  expect(mocks.createPaymentMethod).toHaveBeenCalledWith({
+    type: "card",
+    card: { type: "cardNumber" },
+  });
+  expect(mocks.prepare).toHaveBeenCalledWith("pm_fixture");
+  expect(mocks.confirm).toHaveBeenCalledWith("seti_fixture_secret_PRIVATE");
+  expect(screen.queryByRole("button", { name: t.retryCompletion })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: t.cancel })).not.toBeInTheDocument();
   expect(screen.queryByText(t.saved)).not.toBeInTheDocument();
   mocks.list.mockResolvedValue({ ok: true, data: { paymentMethods: [card] } });
-  await act(async () => complete({ ok: true, data: { ...card, registrationResult: "registered" } }));
-  expect(await screen.findByText(t.saved)).toBeInTheDocument();
+  await act(async () => complete({ ok: true, data: card }));
+  const notice = await screen.findByRole("status");
+  expect(notice).toHaveTextContent(t.saved);
+  expect(notice).toHaveClass("border-status-success");
   expect(screen.getByText(/4242/)).toBeInTheDocument();
   expect(JSON.stringify(mocks.complete.mock.calls)).not.toContain("secret");
   expect(sessionStorage.length).toBe(0);
   view.unmount();
 });
-it.each([
-  { registrationResult: "already_registered", label: t.alreadyRegistered, expYear: 2030 },
-  { registrationResult: "updated", label: t.updated, expYear: 2033 },
-])("shows the $registrationResult outcome and keeps one card", async ({ registrationResult, label, expYear }) => {
-  const savedCard = { ...card, expYear };
-  mocks.list.mockResolvedValueOnce({ ok: true, data: { paymentMethods: [card] } })
-    .mockResolvedValue({ ok: true, data: { paymentMethods: [savedCard] } });
-  mocks.complete.mockResolvedValue({ ok: true, data: { ...savedCard, registrationResult } });
+it("shows a duplicate without confirming a SetupIntent or completing registration", async () => {
+  mocks.list.mockResolvedValue({ ok: true, data: { paymentMethods: [card] } });
+  mocks.prepare.mockResolvedValue({ ok: true, data: { registrationResult: "already_registered" } });
   render(panel());
   await start();
   fireEvent.click(screen.getByRole("button", { name: t.save }));
-  expect(await screen.findByText(label)).toBeVisible();
+  expect(await screen.findByText(t.alreadyRegistered)).toBeVisible();
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
-  expect(screen.getByText(/4242/)).toBeVisible();
-  expect(screen.getByText(new RegExp(`12/${expYear}`))).toBeVisible();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(mocks.prepare).toHaveBeenCalledWith("pm_fixture");
+  expect(mocks.confirm).not.toHaveBeenCalled();
+  expect(mocks.complete).not.toHaveBeenCalled();
+});
+it("returns to the add button when preparation fails", async () => {
+  let finish!: (result: unknown) => void;
+  mocks.prepare.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  render(panel());
+  await start();
+  const add = screen.getByRole("button", { name: t.add });
+  fireEvent.click(screen.getByRole("button", { name: t.save }));
+  await waitFor(() => expect(mocks.prepare).toHaveBeenCalledTimes(1));
+  expect(add).toBeDisabled();
+  expect(screen.queryByRole("button", { name: t.resume })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: t.cancel })).not.toBeInTheDocument();
+
+  await act(async () => finish({ ok: false, status: 503 }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(t.failed);
+  expect(add).toBeEnabled();
+  expect(screen.queryByRole("button", { name: t.resume })).not.toBeInTheDocument();
+  await start();
+  fireEvent.click(screen.getByRole("button", { name: t.save }));
+  await waitFor(() => expect(mocks.prepare).toHaveBeenCalledTimes(2));
 });
 it("deletes only the confirmed card then the final card to reach zero", async () => {
   const second = {
     ...card,
     paymentMethodIdentifier: "22222222-2222-4222-8222-222222222222",
+    brand: "mastercard",
     last4: "4444",
+    isDefault: false,
   };
   mocks.list.mockResolvedValue({
     ok: true,
@@ -202,30 +278,48 @@ it("deletes only the confirmed card then the final card to reach zero", async ()
   });
   render(panel());
   await screen.findByText(/4444/);
+  expect(screen.getByText(t.defaultCard).closest("li")).toHaveTextContent("4242");
+  expect(screen.getByRole("img", { name: "Visa" })).toHaveAttribute("src", "/payment-brands/visa.svg");
+  expect(screen.getByRole("img", { name: "Mastercard" })).toHaveAttribute("src", "/payment-brands/mastercard.svg");
   fireEvent.click(screen.getAllByRole("button", { name: t.remove })[0]);
+  const dialog = screen.getByRole("dialog", { name: t.deleteTitle });
+  expect(within(dialog).getByRole("img", { name: "Visa" })).toBeVisible();
+  expect(within(dialog).getByText(/4242/)).toBeVisible();
+  expect(within(dialog).queryByText(/最後の1枚/)).not.toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole("button", { name: t.cancel }));
+  expect(screen.queryByRole("dialog", { name: t.deleteTitle })).not.toBeInTheDocument();
   expect(mocks.delete).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByRole("button", { name: t.remove })[0]);
   mocks.list.mockResolvedValue({
     ok: true,
-    data: { paymentMethods: [second] },
+    data: { paymentMethods: [{ ...second, isDefault: true }] },
   });
   fireEvent.click(
-    within(screen.getByRole("dialog")).getByRole("button", {
-      name: t.confirmDelete,
+    within(screen.getByRole("dialog", { name: t.deleteTitle })).getByRole("button", {
+      name: t.remove,
     }),
   );
   await waitFor(() =>
     expect(screen.queryByText(/4242/)).not.toBeInTheDocument(),
   );
+  expect(screen.getByText(t.defaultCard).closest("li")).toHaveTextContent("4444");
   expect(mocks.delete).toHaveBeenCalledWith(id);
   fireEvent.click(screen.getByRole("button", { name: t.remove }));
   mocks.list.mockResolvedValue({ ok: true, data: { paymentMethods: [] } });
   fireEvent.click(
-    within(screen.getByRole("dialog")).getByRole("button", {
-      name: t.confirmDelete,
+    within(screen.getByRole("dialog", { name: t.deleteTitle })).getByRole("button", {
+      name: t.remove,
     }),
   );
   expect(await screen.findByText(t.empty)).toBeInTheDocument();
+  expect(await screen.findByRole("status")).toHaveTextContent(t.deleted);
   expect(mocks.delete).toHaveBeenLastCalledWith(second.paymentMethodIdentifier);
+});
+it("still shows the masked number when there is no matching brand artwork", async () => {
+  mocks.list.mockResolvedValue({ ok: true, data: { paymentMethods: [{ ...card, brand: "eftpos_au" }] } });
+  render(panel());
+  expect(await screen.findByText(/eftpos_au.*4242/)).toBeVisible();
+  expect(screen.queryByRole("img")).not.toBeInTheDocument();
 });
 it.each(["authentication_failure", "authentication_canceled"])(
   "does not register Stripe %s; keeps the same SetupIntent for retry",
@@ -249,7 +343,7 @@ it.each(["authentication_failure", "authentication_canceled"])(
 it("retries failed completion without confirming Stripe or creating another intent", async () => {
   mocks.complete
     .mockResolvedValueOnce({ ok: false, status: 503 })
-    .mockResolvedValue({ ok: true, data: { ...card, registrationResult: "registered" } });
+    .mockResolvedValue({ ok: true, data: card });
   render(panel());
   await start();
   fireEvent.click(screen.getByRole("button", { name: t.save }));
@@ -274,7 +368,7 @@ it("re-authenticates a pending delete and resumes the same operation", async () 
   fireEvent.click(screen.getByRole("button", { name: t.remove }));
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", {
-      name: t.confirmDelete,
+      name: t.remove,
     }),
   );
   await screen.findByText("Verify");
@@ -289,13 +383,18 @@ it("does not use group management as card authority", async () => {
   expect(screen.queryByRole("button", { name: t.add })).not.toBeInTheDocument();
   expect(mocks.list).not.toHaveBeenCalled();
 });
-it("clears private state on forbidden response", async () => {
+it("clears private state when the list refresh after deletion is forbidden", async () => {
   mocks.list
     .mockResolvedValueOnce({ ok: true, data: { paymentMethods: [card] } })
     .mockResolvedValue({ ok: false, status: 403 });
   render(panel());
   await screen.findByText(/4242/);
-  fireEvent.click(screen.getByRole("button", { name: t.refresh }));
+  fireEvent.click(screen.getByRole("button", { name: t.remove }));
+  fireEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: t.remove,
+    }),
+  );
   await screen.findByText(t.forbidden);
   expect(screen.queryByText(/4242/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: t.add })).not.toBeInTheDocument();
@@ -312,6 +411,7 @@ it("ignores late Stripe success after switching accounts", async () => {
   const view = render(panel());
   await start();
   fireEvent.click(screen.getByRole("button", { name: t.save }));
+  await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
   view.rerender(panel("account-B"));
   await act(async () =>
     finish({ setupIntent: { id: "seti_fixture", status: "succeeded" } }),
@@ -328,7 +428,7 @@ it("distinguishes committed save from failed list refresh and never replays the 
   await start();
   fireEvent.click(screen.getByRole("button", { name: t.save }));
   await screen.findByText(t.savedRefreshFailed);
-  fireEvent.click(screen.getByRole("button", { name: t.refresh }));
+  fireEvent.click(screen.getByRole("button", { name: t.retry }));
   await screen.findByText(/4242/);
   expect(mocks.complete).toHaveBeenCalledTimes(1);
 });
@@ -337,10 +437,10 @@ it("does not create an intent when the public Stripe key is not configured", asy
   render(panel());
   await screen.findByText(t.empty);
   fireEvent.click(screen.getByRole("button", { name: t.add }));
-  await screen.findByText(t.unconfigured);
+  expect(await screen.findByRole("alert")).toHaveTextContent(t.unconfigured);
   expect(mocks.prepare).not.toHaveBeenCalled();
 });
-it("cancels pending step-up without deleting a card", async () => {
+it("shows the verification action only when a pending deletion requires it", async () => {
   mocks.list.mockResolvedValue({ ok: true, data: { paymentMethods: [card] } });
   mocks.delete.mockResolvedValue({
     ok: false,
@@ -352,14 +452,13 @@ it("cancels pending step-up without deleting a card", async () => {
   fireEvent.click(screen.getByRole("button", { name: t.remove }));
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", {
-      name: t.confirmDelete,
+      name: t.remove,
     }),
   );
   await screen.findByText("Verify");
-  fireEvent.click(screen.getByRole("button", { name: t.cancel }));
-  expect(screen.queryByText("Verify")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: t.cancel })).not.toBeInTheDocument();
+  expect(screen.queryByText(/4242/)).not.toBeInTheDocument();
   expect(mocks.delete).toHaveBeenCalledTimes(1);
-  expect(screen.getByText(/4242/)).toBeInTheDocument();
 });
 it("reports Stripe SDK load failures without completing registration", async () => {
   vi.mocked(loadStripe).mockRejectedValueOnce(new Error("unreachable"));
@@ -398,10 +497,12 @@ it("preserves an in-flight operation across a locale change", async () => {
   fireEvent.click(screen.getByRole("button", { name: t.remove }));
   fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", {
-      name: t.confirmDelete,
+      name: t.remove,
     }),
   );
   view.rerender(element(paymentCardsDictionaries.en));
+  expect(screen.queryByRole("button", { name: paymentCardsDictionaries.en.resume })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: paymentCardsDictionaries.en.cancel })).not.toBeInTheDocument();
   mocks.list.mockResolvedValue({ ok: true, data: { paymentMethods: [] } });
   await act(async () => finish({ ok: true }));
   await screen.findByText(paymentCardsDictionaries.en.deleted);

@@ -3,7 +3,6 @@ import { hasCardPermission, paymentCardsApi } from "./paymentCards";
 import { principalSchema } from "./monetizationPrincipal";
 import {
   clearCardRecovery,
-  consumeCardRecoveryRedirect,
   readCardRecovery,
   saveCardRecovery,
 } from "./cardRecovery";
@@ -103,7 +102,7 @@ it("accepts actual backend card actions without using group management as author
     ),
   ).toBe(false);
 });
-it("stores only non-secret operations and consumes a same-scope social return once", () => {
+it("stores only non-secret operations for the same identity and account", () => {
   expect(
     saveCardRecovery("scope-A", {
       kind: "complete",
@@ -111,8 +110,6 @@ it("stores only non-secret operations and consumes a same-scope social return on
     }),
   ).toBe(true);
   expect(JSON.stringify({ ...sessionStorage })).not.toContain("secret");
-  expect(consumeCardRecoveryRedirect("scope-A")).toBe(true);
-  expect(consumeCardRecoveryRedirect("scope-A")).toBe(false);
   expect(readCardRecovery("scope-A")?.operation).toEqual({
     kind: "complete",
     identifier: "seti_fixture",

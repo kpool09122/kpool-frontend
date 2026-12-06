@@ -34,7 +34,7 @@ afterEach(() => {
 });
 it("uses effective-account routes and forwards only the completion reference, not card data", async () => {
   vi.stubEnv("KPOOL_MONETIZATION_API_BASE_URL", "https://backend.example");
-  const fetch = vi.fn().mockResolvedValue(Response.json({ ...card, registrationResult: "already_registered", fingerprint: "stripe-only" }));
+  const fetch = vi.fn().mockResolvedValue(Response.json({ ...card, fingerprint: "stripe-only" }));
   vi.stubGlobal("fetch", fetch);
   const response = await POST(
     req("POST", {
@@ -48,7 +48,7 @@ it("uses effective-account routes and forwards only the completion reference, no
   expect(fetch).not.toHaveBeenCalled();
   const completion = await POST(req("POST", { setupIntentIdentifier: "seti_test" }));
   expect(completion.status).toBe(200);
-  expect(await completion.json()).toEqual({ ...card, registrationResult: "already_registered" });
+  expect(await completion.json()).toEqual(card);
   expect(fetch).toHaveBeenCalledWith(
     "https://backend.example/api/v1/monetization/payment-methods",
     expect.objectContaining({
@@ -88,7 +88,7 @@ it("lists masked fields, strips unexpected upstream secrets and preserves rotate
   expect(response.headers.get("set-cookie")).toBe("session=rotated");
   expect(response.headers.get("cache-control")).toBe("no-store");
 });
-it("prepares without caller input, deletes one internal ID and permits zero cards", async () => {
+it("prepares with only a Stripe reference, deletes one internal ID and permits zero cards", async () => {
   vi.stubEnv("KPOOL_MONETIZATION_API_BASE_URL", "https://backend.example");
   const fetch = vi
     .fn()
@@ -104,7 +104,11 @@ it("prepares without caller input, deletes one internal ID and permits zero card
     .mockResolvedValueOnce(new Response(null, { status: 204 }))
     .mockResolvedValueOnce(Response.json({ paymentMethods: [] }));
   vi.stubGlobal("fetch", fetch);
-  expect((await prepare(req("POST"))).status).toBe(201);
+  expect((await prepare(req("POST"))).status).toBe(422);
+  expect((await prepare(req("POST", { paymentMethodIdentifier: "pm_fixture", cvc: "private" }))).status).toBe(422);
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await prepare(req("POST", { paymentMethodIdentifier: "pm_fixture" }))).status).toBe(201);
+  expect(fetch.mock.calls[0][1].body).toBe(JSON.stringify({ paymentMethodIdentifier: "pm_fixture" }));
   expect(
     (
       await DELETE(req("DELETE"), {
@@ -116,6 +120,24 @@ it("prepares without caller input, deletes one internal ID and permits zero card
     `https://backend.example/api/v1/monetization/payment-methods/${id}`,
   );
   expect(await (await GET(req())).json()).toEqual({ paymentMethods: [] });
+});
+it("forwards a duplicate preparation without returning a SetupIntent or a fingerprint", async () => {
+  vi.stubEnv("KPOOL_MONETIZATION_API_BASE_URL", "https://backend.example");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+    Response.json({ registrationResult: "already_registered", fingerprint: "stripe-only" }),
+  ));
+  const response = await prepare(req("POST", { paymentMethodIdentifier: "pm_fixture" }));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ registrationResult: "already_registered" });
+});
+it("forwards the recent authentication requirement for the card list", async () => {
+  vi.stubEnv("KPOOL_MONETIZATION_API_BASE_URL", "https://backend.example");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+    Response.json({ code: "recent_authentication_required" }, { status: 401 }),
+  ));
+  const response = await GET(req());
+  expect(response.status).toBe(401);
+  expect(await response.json()).toMatchObject({ code: "recent_authentication_required" });
 });
 it.each([401, 403, 409, 419, 422, 429, 500, 503])(
   "masks error %s while preserving public retry codes and cookies",
@@ -136,7 +158,7 @@ it.each([401, 403, 409, 419, 422, 429, 500, 503])(
           ),
         ),
     );
-    const response = await prepare(req("POST"));
+    const response = await prepare(req("POST", { paymentMethodIdentifier: "pm_fixture" }));
     expect(response.status).toBe(status);
     expect(await response.json()).toEqual({
       message: expect.any(String),
