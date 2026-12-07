@@ -28,7 +28,7 @@ import {
 import { requestIdentity as request, type IdentityBrowserApiResult } from "./identityBrowserRequest";
 export type { IdentityBrowserApiResult } from "./identityBrowserRequest";
 
-export type StepUpReturnDestination = "passkeys" | "withdrawal" | "external-connections" | "authorization" | "payment-cards";
+export type StepUpReturnDestination = "passkeys" | "withdrawal" | "external-connections" | "authorization" | "payment-cards" | "bank-accounts";
 
 const parseEmpty = (): Record<string, never> => ({});
 
