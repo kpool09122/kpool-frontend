@@ -1,18 +1,11 @@
 import { makeApi, Zodios, type ZodiosOptions } from "@zodios/core";
 import { z } from "zod";
 
-const AccountHolderType = z.enum(["individual", "company"]);
-const SyncPayoutAccountRequestBody = z
+const KPool_Common_Uuid = z.string();
+const PrincipalSummary = z
   .object({
-    connectedAccountId: z.string(),
-    externalAccountId: z.string(),
-    eventType: z.string(),
-    bankName: z.string().nullish(),
-    last4: z.string().nullish(),
-    country: z.string().nullish(),
-    currency: z.string().nullish(),
-    accountHolderType: AccountHolderType.nullish(),
-    isDefault: z.boolean().optional(),
+    principalIdentifier: KPool_Common_Uuid.uuid(),
+    identityIdentifier: KPool_Common_Uuid.uuid(),
   })
   .passthrough();
 const KPool_Common_ProblemDetails = z
@@ -26,11 +19,19 @@ const KPool_Common_ProblemDetails = z
   })
   .partial()
   .passthrough();
-const KPool_Common_Uuid = z.string();
-const PrincipalSummary = z
+const BankAccountSummary = z
   .object({
-    principalIdentifier: KPool_Common_Uuid.uuid(),
-    identityIdentifier: KPool_Common_Uuid.uuid(),
+    payoutAccountIdentifier: KPool_Common_Uuid.uuid(),
+    bankName: z.string().nullable(),
+    last4: z.string().max(4).nullable(),
+    currency: z.string().nullable(),
+    isDefault: z.boolean(),
+  })
+  .passthrough();
+const BankAccounts = z
+  .object({
+    canReceivePayout: z.boolean(),
+    bankAccounts: z.array(BankAccountSummary),
   })
   .passthrough();
 const SellerOnboardingCountryCode = z.enum(["JP", "KR", "US"]);
@@ -322,15 +323,16 @@ const SettlementResultSummary = z
     transferStatus: TransferStatus,
   })
   .passthrough();
+const AccountHolderType = z.enum(["individual", "company"]);
 const KPool_Common_PrincipalStatusConflictProblem = KPool_Common_ProblemDetails;
 const MonetizationCapability = z.enum(["purchase", "sell", "receive_payout"]);
 
 export const schemas = {
-  AccountHolderType,
-  SyncPayoutAccountRequestBody,
-  KPool_Common_ProblemDetails,
   KPool_Common_Uuid,
   PrincipalSummary,
+  KPool_Common_ProblemDetails,
+  BankAccountSummary,
+  BankAccounts,
   SellerOnboardingCountryCode,
   OnboardSellerRequestBody,
   SellerOnboardingSummary,
@@ -370,63 +372,12 @@ export const schemas = {
   SettlementStatus,
   TransferStatus,
   SettlementResultSummary,
+  AccountHolderType,
   KPool_Common_PrincipalStatusConflictProblem,
   MonetizationCapability,
 };
 
 const endpoints = makeApi([
-  {
-    method: "post",
-    path: "/accounts/sync-payout-account",
-    alias: "MonetizationAccountOperations_syncPayoutAccount",
-    description: `Synchronize payout account data from a gateway event payload.`,
-    requestFormat: "json",
-    parameters: [
-      {
-        name: "body",
-        type: "Body",
-        schema: SyncPayoutAccountRequestBody,
-      },
-    ],
-    response: z.array(z.unknown()),
-    errors: [
-      {
-        status: 401,
-        description: `Access is unauthorized.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 404,
-        description: `The server cannot find the requested resource.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 419,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 422,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 429,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 500,
-        description: `Server error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 503,
-        description: `Service unavailable.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-    ],
-  },
   {
     method: "post",
     path: "/activation",
@@ -453,6 +404,41 @@ const endpoints = makeApi([
       {
         status: 419,
         description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/bank-accounts",
+    alias: "BankAccountQueries_getBankAccounts",
+    description: `Read masked banks and payout capability for the effective Account. Requires active reachable Principal, bank_account_manage permission, and session-bound recent authentication (401 recent_authentication_required). If there are no active synchronized bank accounts, bankAccounts is empty. No holder name, full bank number or Stripe identifiers are returned. Reads synchronized state only; a Stripe redirect does not complete registration.`,
+    requestFormat: "json",
+    response: BankAccounts,
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
         schema: KPool_Common_ProblemDetails,
       },
       {

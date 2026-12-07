@@ -1,28 +1,30 @@
 import { makeApi, Zodios, type ZodiosOptions } from "@zodios/core";
 import { z } from "zod";
 
-const StripeWebhookAcceptedResponseBody = z
-  .object({ status: z.literal("accepted") })
+const KPool_Common_ProblemDetails = z
+  .object({
+    type: z.string(),
+    status: z.number().int(),
+    title: z.string(),
+    detail: z.string(),
+    instance: z.string(),
+    code: z.string(),
+  })
+  .partial()
   .passthrough();
-const StripeWebhookIgnoredResponseBody = z
-  .object({ status: z.literal("ignored") })
-  .passthrough();
-const StripeWebhookInvalidSignatureResponseBody = z
-  .object({ error: z.literal("Invalid signature") })
-  .passthrough();
+const KPool_Common_PrincipalStatusConflictProblem = KPool_Common_ProblemDetails;
 
 export const schemas = {
-  StripeWebhookAcceptedResponseBody,
-  StripeWebhookIgnoredResponseBody,
-  StripeWebhookInvalidSignatureResponseBody,
+  KPool_Common_ProblemDetails,
+  KPool_Common_PrincipalStatusConflictProblem,
 };
 
 const endpoints = makeApi([
   {
     method: "post",
-    path: "/stripe",
+    path: "/stripe/connect",
     alias: "StripeWebhookOperations_receiveStripeWebhook",
-    description: `Receive Stripe account external account webhook events.`,
+    description: `Verify the Stripe signature and timestamp using the Connect endpoint secret. Process account.updated for payout capability. Bank notifications fetch all current bank accounts from Stripe. Creation and update events write the banks in the current Stripe snapshot. Deletion events deactivate the referenced bank only after it is absent from that snapshot and update any changed defaults on remaining synchronized banks. Duplicate or reordered notifications do not restore deleted banks. Non-bank external accounts and unsupported events do not change bank data. Unmapped connected Accounts are acknowledged without writes. A missing webhook secret returns 500. Bank account retrieval and persistence failures return 500 and roll back the transaction. Never log the webhook payload.`,
     requestFormat: "json",
     parameters: [
       {
@@ -36,15 +38,21 @@ const endpoints = makeApi([
         schema: z.string(),
       },
     ],
-    response: z.union([
-      StripeWebhookAcceptedResponseBody,
-      StripeWebhookIgnoredResponseBody,
-    ]),
+    response: z
+      .object({ status: z.enum(["accepted", "ignored"]) })
+      .passthrough(),
     errors: [
       {
         status: 400,
-        description: `400 response for Stripe webhook requests with an invalid signature.`,
-        schema: StripeWebhookInvalidSignatureResponseBody,
+        description: `The server could not understand the request due to invalid syntax.`,
+        schema: z
+          .object({ status: z.enum(["invalid_event", "invalid_account"]) })
+          .passthrough(),
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
       },
     ],
   },
