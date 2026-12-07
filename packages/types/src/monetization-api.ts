@@ -26,25 +26,19 @@ const KPool_Common_ProblemDetails = z
   })
   .partial()
   .passthrough();
-const SellerOnboardingCountryCode = z.enum(["JP", "KR", "US"]);
-const OnboardSellerRequestBody = z
-  .object({
-    email: z.string(),
-    countryCode: SellerOnboardingCountryCode,
-    refreshUrl: z.string(),
-    returnUrl: z.string(),
-  })
-  .passthrough();
-const SellerOnboardingSummary = z
-  .object({ onboardingUrl: z.string().nullable() })
-  .partial()
-  .passthrough();
 const KPool_Common_Uuid = z.string();
 const PrincipalSummary = z
   .object({
     principalIdentifier: KPool_Common_Uuid.uuid(),
     identityIdentifier: KPool_Common_Uuid.uuid(),
   })
+  .passthrough();
+const SellerOnboardingCountryCode = z.enum(["JP", "KR", "US"]);
+const OnboardSellerRequestBody = z
+  .object({ email: z.string(), countryCode: SellerOnboardingCountryCode })
+  .passthrough();
+const SellerOnboardingSummary = z
+  .object({ onboardingUrl: z.string() })
   .passthrough();
 const InvoiceLineRequestItem = z
   .object({
@@ -264,9 +258,15 @@ const PrincipalPolicyStatement = z
         "principal_group_read",
         "principal_group_manage",
         "payment_method_register",
+        "card_registration_prepare",
+        "payment_method_read",
+        "payment_method_delete",
+        "bank_account_manage",
       ])
     ),
-    resourceTypes: z.array(z.enum(["principal_group", "payment_method"])),
+    resourceTypes: z.array(
+      z.enum(["principal_group", "payment_method", "bank_account"])
+    ),
     condition: z
       .object({ clauses: z.array(PrincipalConditionClause) })
       .passthrough()
@@ -329,11 +329,11 @@ export const schemas = {
   AccountHolderType,
   SyncPayoutAccountRequestBody,
   KPool_Common_ProblemDetails,
+  KPool_Common_Uuid,
+  PrincipalSummary,
   SellerOnboardingCountryCode,
   OnboardSellerRequestBody,
   SellerOnboardingSummary,
-  KPool_Common_Uuid,
-  PrincipalSummary,
   InvoiceLineRequestItem,
   CurrencyCode,
   InvoiceTaxLineRequestItem,
@@ -375,71 +375,6 @@ export const schemas = {
 };
 
 const endpoints = makeApi([
-  {
-    method: "post",
-    path: "/accounts/:monetizationAccountId/onboard-seller",
-    alias: "MonetizationAccountOperations_onboardSeller",
-    description: `Create a seller onboarding URL for the specified monetization account.`,
-    requestFormat: "json",
-    parameters: [
-      {
-        name: "body",
-        type: "Body",
-        schema: OnboardSellerRequestBody,
-      },
-      {
-        name: "monetizationAccountId",
-        type: "Path",
-        schema: z.string().uuid(),
-      },
-    ],
-    response: z
-      .object({ onboardingUrl: z.string().nullable() })
-      .partial()
-      .passthrough(),
-    errors: [
-      {
-        status: 401,
-        description: `Access is unauthorized.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 404,
-        description: `The server cannot find the requested resource.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 409,
-        description: `The request conflicts with the current state of the server.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 419,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 422,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 429,
-        description: `Client error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 500,
-        description: `Server error`,
-        schema: KPool_Common_ProblemDetails,
-      },
-      {
-        status: 503,
-        description: `Service unavailable.`,
-        schema: KPool_Common_ProblemDetails,
-      },
-    ],
-  },
   {
     method: "post",
     path: "/accounts/sync-payout-account",
@@ -517,6 +452,103 @@ const endpoints = makeApi([
       },
       {
         status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "post",
+    path: "/bank-accounts/management-links",
+    alias: "BankAccountLinkOperations_createBankAccountManagementLink",
+    description: `Issue a fresh single-use Express Dashboard Login Link for the connected Account bound to the session&#x27;s effective Monetization Account. Same fresh authorization and session-bound recent authentication as onboarding, including reissuance after expiry/use. No target ID, redirect URL, or bank data is accepted. Returns 403 for denied access, 401 recent_authentication_required before Stripe for invalid step-up, and 409 if no connected Account exists. Navigate to payout bank settings inside Stripe; available change/delete operations depend on Stripe&#x27;s Japanese Account conditions. Link is not stored or logged.`,
+    requestFormat: "json",
+    response: z.object({ managementUrl: z.string() }).passthrough(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 409,
+        description: `The request conflicts with the current state of the server.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "post",
+    path: "/bank-accounts/onboarding-links",
+    alias: "BankAccountLinkOperations_onboardSeller",
+    description: `Start or resume Express onboarding for the session&#x27;s effective Monetization Account. Requires active reachable Principal, bank_account_manage permission (Owner by default), and recent authentication within 10 minutes in the same login session. Unauthorized permission/access returns 403, missing/expired recent authentication returns 401 with code recent_authentication_required; neither calls Stripe. Every issuance rechecks authorization. Target Account and connected Account IDs cannot be selected by the caller. Return and refresh URLs are server-managed FRONTEND_URL + /admin/monetization/bank-accounts; refresh returns to that screen to request another link with the same checks, never automatically reissues via GET. Links are not cached or logged. Stripe handles authentication and bank modification/deletion after navigation.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: OnboardSellerRequestBody,
+      },
+    ],
+    response: z.object({ onboardingUrl: z.string() }).passthrough(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
         description: `Client error`,
         schema: KPool_Common_ProblemDetails,
       },

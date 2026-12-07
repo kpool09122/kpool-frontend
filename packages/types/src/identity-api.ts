@@ -1631,6 +1631,7 @@ const endpoints = makeApi([
           "external-connections",
           "authorization",
           "payment-cards",
+          "bank-accounts",
         ]),
       },
     ],
