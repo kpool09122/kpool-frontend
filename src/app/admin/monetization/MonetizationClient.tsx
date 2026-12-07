@@ -2,6 +2,9 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
+import { BankAccountsPanel } from "./BankAccountsPanel";
+import { bankAccountsDictionaries } from "@/i18n/bankAccounts";
+import { hasBankPermission } from "@/gateways/monetization/bankAccounts";
 import { paymentCardsDictionaries } from "@/i18n/paymentCards";
 import { paymentCardScope } from "@/gateways/monetization/cardRecovery";
 import { hasCardPermission } from "@/gateways/monetization/paymentCards";
@@ -54,7 +57,11 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
     && canManageMonetization(state.principal, accountIdentifier);
   const canReadCards = state?.status === "available"
     && hasCardPermission(state.principal, accountIdentifier, "payment_method_read");
-  const showPrincipalGroups = canManage && (pathname === principalGroupsPath || !canReadCards);
+  const canReadBanks = state?.status === "available" && hasBankPermission(state.principal, accountIdentifier);
+  const activeTab = pathname === principalGroupsPath && canManage ? "principalGroups"
+    : pathname === "/admin/monetization/bank-accounts" && canReadBanks ? "banks"
+    : canReadCards ? "cards" : canReadBanks ? "banks" : "principalGroups";
+  const showPrincipalGroups = canManage && activeTab === "principalGroups";
   const editor = usePrincipalGroupEditor({
     scope,
     queryKey: adminQueryKeys.monetization.groups(access.accountIdentifier, access.actorIdentifier, access.sessionVersion),
@@ -92,6 +99,7 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
   if (state.principal.status !== "active") return <section role="alert" className="rounded-xl border border-stroke-subtle bg-surface-raised p-6"><p>{t.stopped}</p></section>;
   const tabs = [
     ...(canReadCards ? [{ id: "cards", label: cards.tab, href: adminSectionRoutes.monetization }] : []),
+    ...(canReadBanks ? [{ id: "banks", label: bankAccountsDictionaries[locale].tab, href: "/admin/monetization/bank-accounts" }] : []),
     ...(canManage ? [{ id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: principalGroupsPath }] : []),
   ];
   return (
@@ -100,11 +108,11 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
         <AdminSectionTabs
           label={admin.monetizationMenu}
           tabs={tabs}
-          activeTab={showPrincipalGroups ? "principalGroups" : "cards"}
+          activeTab={activeTab}
         />
       ) : null}
       {!canManage && editor.state.success ? <p role="status">{editor.state.success}</p> : null}
-      {canReadCards && !showPrincipalGroups ? (
+      {canReadCards && activeTab === "cards" ? (
         <PaymentCardsPanel
           scope={paymentCardScope(currentIdentity)}
           accountIdentifier={accountIdentifier}
@@ -113,6 +121,10 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
           refreshAccess={access.refreshAccess}
         />
       ) : null}
+      {canReadBanks && activeTab === "banks" ? <BankAccountsPanel
+        key={scope} scope={scope} recoveryScope={paymentCardScope(currentIdentity)} accountIdentifier={accountIdentifier} principal={state.principal}
+        email={currentIdentity.email ?? ""} t={bankAccountsDictionaries[locale]} refreshAccess={access.refreshAccess}
+      /> : null}
       {showPrincipalGroups ? <MonetizationGroupPanel editor={editor} t={admin} /> : null}
     </section>
   );
