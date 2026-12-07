@@ -36,7 +36,7 @@ export async function forwardCard(
       payload &&
       typeof payload === "object" &&
       "code" in payload &&
-      ["recent_authentication_required", "card_registration_rejected"].includes(
+      ["recent_authentication_required", "card_registration_rejected", "payment_method_already_exists"].includes(
         String(payload.code),
       )
         ? String(payload.code)

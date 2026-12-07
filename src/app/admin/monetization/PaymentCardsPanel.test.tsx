@@ -233,7 +233,7 @@ it("shows empty state, confirms with Stripe and waits for authoritative backend 
 });
 it("shows a duplicate without confirming a SetupIntent or completing registration", async () => {
   mocks.list.mockResolvedValue({ ok: true, data: { paymentMethods: [card] } });
-  mocks.prepare.mockResolvedValue({ ok: true, data: { registrationResult: "already_registered" } });
+  mocks.prepare.mockResolvedValue({ ok: false, status: 409, code: "payment_method_already_exists" });
   render(panel());
   await start();
   fireEvent.click(screen.getByRole("button", { name: t.save }));
