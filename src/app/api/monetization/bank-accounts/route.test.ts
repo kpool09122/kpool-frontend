@@ -95,14 +95,14 @@ it("forwards the backend's onboarding countries", async () => {
 it("issues onboarding with only the validated country and strips extra response data", async () => {
   fetchMock.mockResolvedValue(
     Response.json({
-      onboardingUrl: "https://connect.stripe.com/setup/fixture",
+      onboardingUrl: "https://accounts.stripe.com/r/acct_fixture#alu_fixture",
       private: "secret",
     }),
   );
   const response = await onboard(req("/onboarding-links", "POST", input));
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
-    onboardingUrl: "https://connect.stripe.com/setup/fixture",
+    onboardingUrl: "https://accounts.stripe.com/r/acct_fixture#alu_fixture",
   });
   expect(fetchMock).toHaveBeenCalledWith(
     "https://backend.test/api/v1/monetization/bank-accounts/onboarding-links",

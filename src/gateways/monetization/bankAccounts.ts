@@ -18,15 +18,13 @@ export const onboardingRequestSchema =
   });
 export type BankOnboardingRequest = z.infer<typeof onboardingRequestSchema>;
 // Links are short-lived credentials. Restrict navigation and never persist/log them.
-export const stripeConnectUrl = z
-  .string()
-  .url()
-  .refine((value) => {
+const stripeUrl = (hostnames: readonly string[]) =>
+  z.string().url().refine((value) => {
     try {
       const url = new URL(value);
       return (
         url.protocol === "https:" &&
-        url.hostname === "connect.stripe.com" &&
+        hostnames.includes(url.hostname) &&
         !url.username &&
         !url.password &&
         !url.port
@@ -35,9 +33,10 @@ export const stripeConnectUrl = z
       return false;
     }
   });
+export const stripeConnectUrl = stripeUrl(["connect.stripe.com"]);
 export const onboardingLinkSchema =
   monetizationApiTypes.schemas.SellerOnboardingSummary.strip().extend({
-    onboardingUrl: stripeConnectUrl,
+    onboardingUrl: stripeUrl(["accounts.stripe.com", "connect.stripe.com"]),
   });
 const managementEndpoint = monetizationApiTypes.monetizationApi.api.find(
   (endpoint) =>
