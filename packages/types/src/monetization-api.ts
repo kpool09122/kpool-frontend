@@ -28,7 +28,7 @@ const BankAccountSummary = z
     isDefault: z.boolean(),
   })
   .passthrough();
-const SellerOnboardingCountryCode = z.string().regex(/^[A-Z]{2}$/);
+const SellerOnboardingCountryCode = z.string();
 const BankAccounts = z
   .object({
     canReceivePayout: z.boolean(),
@@ -333,8 +333,8 @@ export const schemas = {
   PrincipalSummary,
   KPool_Common_ProblemDetails,
   BankAccountSummary,
-  BankAccounts,
   SellerOnboardingCountryCode,
+  BankAccounts,
   OnboardSellerRequestBody,
   SellerOnboardingSummary,
   InvoiceLineRequestItem,
@@ -428,7 +428,7 @@ const endpoints = makeApi([
     method: "get",
     path: "/bank-accounts",
     alias: "BankAccountQueries_getBankAccounts",
-    description: `Read masked banks and payout capability for the effective Account. Requires active reachable Principal, bank_account_manage permission, and session-bound recent authentication (401 recent_authentication_required). If there are no active synchronized bank accounts, bankAccounts is empty. No holder name, full bank number or Stripe identifiers are returned. Reads synchronized state only; a Stripe redirect does not complete registration.`,
+    description: `Read masked banks and payout capability for the effective Account. Requires active reachable Principal, bank_account_manage permission, and session-bound recent authentication (401 recent_authentication_required). If there are no active synchronized bank accounts, bankAccounts is empty. No holder name, full bank number or Stripe identifiers are returned. Bank account status is read from synchronized state; a Stripe redirect does not complete registration.`,
     requestFormat: "json",
     response: BankAccounts,
     errors: [
