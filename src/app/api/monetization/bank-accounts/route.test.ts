@@ -11,7 +11,7 @@ const bank = {
   currency: "USD",
   isDefault: true,
 };
-const input = { email: "member@example.com", countryCode: "US" };
+const input = { countryCode: "US" };
 const req = (
   path = "",
   method = "GET",
@@ -77,7 +77,22 @@ it.each(["https://backend.test", "https://backend.test/api/v1/monetization"])(
     );
   },
 );
-it("issues onboarding with only validated email/country and strips extra response data", async () => {
+it("forwards the backend's onboarding countries", async () => {
+  vi.stubEnv("KPOOL_MONETIZATION_API_BASE_URL", "https://backend.test");
+  fetchMock.mockResolvedValue(
+    Response.json({
+      bankAccounts: [],
+      canReceivePayout: false,
+      onboardingCountryCodes: ["CA", "JP"],
+    }),
+  );
+  expect(await (await GET(req())).json()).toEqual({
+    bankAccounts: [],
+    canReceivePayout: false,
+    onboardingCountryCodes: ["CA", "JP"],
+  });
+});
+it("issues onboarding with only the validated country and strips extra response data", async () => {
   fetchMock.mockResolvedValue(
     Response.json({
       onboardingUrl: "https://connect.stripe.com/setup/fixture",
@@ -182,7 +197,7 @@ it("rejects target selection and malformed onboarding inputs without backend cal
   for (const body of [
     { ...input, accountIdentifier: "other" },
     { ...input, countryCode: "XX" },
-    { ...input, email: "invalid" },
+    { ...input, email: "other@example.com" },
     null,
   ])
     expect((await onboard(req("", "POST", body))).status).toBe(422);

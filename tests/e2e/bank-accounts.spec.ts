@@ -89,15 +89,18 @@ for (const locale of ["ja", "en", "ko"] as const)
         management = 0;
       await page.route("**/api/monetization/bank-accounts", (route) =>
         route.fulfill({
-          json: { bankAccounts: banks, canReceivePayout: payout },
+          json: {
+            bankAccounts: banks,
+            canReceivePayout: payout,
+            onboardingCountryCodes: ["CA", "JP"],
+          },
         }),
       );
       await page.route(
         "**/api/monetization/bank-accounts/onboarding-links",
         (route) => {
           expect(route.request().postDataJSON()).toEqual({
-            email: identity.email,
-            countryCode: "US",
+            countryCode: "CA",
           });
           onboarding++;
           return route.fulfill({
@@ -130,7 +133,7 @@ for (const locale of ["ja", "en", "ko"] as const)
         "aria-selected",
         "true",
       );
-      await region.getByLabel(t.country, { exact: true }).selectOption("US");
+      await region.getByLabel(t.country, { exact: true }).selectOption("CA");
       await region.getByRole("button", { name: t.register }).click();
       await expect(page).toHaveURL("https://connect.stripe.com/setup/fixture");
       expect(onboarding).toBe(1);
@@ -138,7 +141,7 @@ for (const locale of ["ja", "en", "ko"] as const)
       await page.goto(path);
       await expect(region.getByText(t.empty)).toBeVisible();
       expect(onboarding).toBe(1);
-      await region.getByLabel(t.country, { exact: true }).selectOption("US");
+      await region.getByLabel(t.country, { exact: true }).selectOption("CA");
       await region.getByRole("button", { name: t.register }).click();
       await expect(page).toHaveURL("https://connect.stripe.com/setup/fixture");
       expect(onboarding).toBe(2);
@@ -163,7 +166,7 @@ for (const locale of ["ja", "en", "ko"] as const)
       });
       banks = [];
       payout = false;
-      await region.getByRole("button", { name: t.refresh }).click();
+      await page.reload();
       await expect(region.getByText(t.empty)).toBeVisible();
       await expect(region.getByRole("button", { name: t.manage })).toHaveCount(
         0,

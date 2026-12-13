@@ -81,7 +81,7 @@ function panel(scope = "A", p = principal) {
         accountIdentifier={id}
         principal={p}
         t={t}
-        email="member@example.com"
+        locale="ja"
         refreshAccess={mocks.refresh}
         navigate={mocks.navigate}
       />
@@ -93,7 +93,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.list.mockReset().mockResolvedValue({
     ok: true,
-    data: { bankAccounts: [], canReceivePayout: false },
+    data: { bankAccounts: [], canReceivePayout: false, onboardingCountryCodes: ["CA", "JP"] },
   });
   mocks.onboarding.mockReset().mockResolvedValue({
     ok: true,
@@ -108,7 +108,7 @@ afterEach(cleanup);
 async function register() {
   await screen.findByText(t.empty);
   fireEvent.change(screen.getByLabelText(t.country), {
-    target: { value: "US" },
+    target: { value: "CA" },
   });
   fireEvent.click(screen.getByRole("button", { name: t.register }));
 }
@@ -128,12 +128,30 @@ it("requests onboarding and resumes after the shared verification without treati
     ),
   );
   expect(mocks.onboarding).toHaveBeenLastCalledWith({
-    email: "member@example.com",
-    countryCode: "US",
+    countryCode: "CA",
   });
   expect(screen.queryByText("Example Bank")).not.toBeInTheDocument();
 });
-it("uses API masked USD and payout state separately, resumes management, and reflects changes and deletion on refresh", async () => {
+it("offers only the onboarding countries returned by the API", async () => {
+  render(panel());
+  const select = await screen.findByRole("combobox", { name: t.country });
+  expect(select).toHaveAccessibleDescription(t.countryHint);
+  expect(screen.getByRole("option", { name: /カナダ/ })).toHaveValue("CA");
+  expect(screen.getByRole("option", { name: /日本/ })).toHaveValue("JP");
+  expect(screen.getAllByRole("option")).toHaveLength(3);
+});
+
+it("keeps onboarding unavailable when the country list is missing", async () => {
+  mocks.list.mockResolvedValue({
+    ok: true,
+    data: { bankAccounts: [], canReceivePayout: false },
+  });
+  render(panel());
+  await screen.findByText(t.countryOptionsUnavailable);
+  expect(screen.queryByRole("button", { name: t.register })).not.toBeInTheDocument();
+});
+
+it("uses API masked USD and payout state separately, resumes management, and reflects changes on return", async () => {
   mocks.list.mockResolvedValue({
     ok: true,
     data: { bankAccounts: [bank], canReceivePayout: false },
@@ -143,7 +161,7 @@ it("uses API masked USD and payout state separately, resumes management, and ref
     status: 401,
     code: "recent_authentication_required",
   });
-  render(panel());
+  const initial = render(panel());
   await screen.findByText(/Example Bank/);
   expect(screen.getByText(/••••1234 USD/)).toBeInTheDocument();
   expect(screen.getByText(t.payoutUnavailable)).toBeInTheDocument();
@@ -162,14 +180,16 @@ it("uses API masked USD and payout state separately, resumes management, and ref
       canReceivePayout: true,
     },
   });
-  fireEvent.click(screen.getByText(t.refresh));
+  initial.unmount();
+  const afterChange = render(panel());
   await screen.findByText(/••••5678 KRW/);
   expect(screen.queryByText(/1234/)).not.toBeInTheDocument();
   mocks.list.mockResolvedValue({
     ok: true,
     data: { bankAccounts: [], canReceivePayout: false },
   });
-  fireEvent.click(screen.getByText(t.refresh));
+  afterChange.unmount();
+  render(panel());
   await screen.findByText(t.empty);
   expect(screen.queryByText(t.manage)).not.toBeInTheDocument();
 });
@@ -185,7 +205,7 @@ it("requires verification for reads, refetches after it, and never infers comple
   await screen.findByText(t.empty);
   expect(mocks.onboarding).not.toHaveBeenCalled();
 });
-it("shows a retryable read failure instead of trapping a verified user in step-up", async () => {
+it("shows a read failure after verification and loads the latest status on revisit", async () => {
   mocks.list
     .mockResolvedValueOnce({
       ok: true,
@@ -197,7 +217,7 @@ it("shows a retryable read failure instead of trapping a verified user in step-u
     status: 401,
     code: "recent_authentication_required",
   });
-  render(panel());
+  const initial = render(panel());
   fireEvent.click(await screen.findByText(t.manage));
   fireEvent.click(await screen.findByText("Verify"));
   await waitFor(() =>
@@ -208,7 +228,8 @@ it("shows a retryable read failure instead of trapping a verified user in step-u
     ok: true,
     data: { bankAccounts: [], canReceivePayout: false },
   });
-  fireEvent.click(screen.getByText(t.refresh));
+  initial.unmount();
+  render(panel());
   await screen.findByText(t.empty);
 });
 it("does not load or offer actions without a grant", async () => {

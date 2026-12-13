@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AccountSettingsPanel,
@@ -20,6 +20,8 @@ import {
 import type { BankFailure } from "@/gateways/monetization/bankAccounts";
 import type { MonetizationPrincipal } from "@/gateways/monetization/monetizationPrincipal";
 import type { BankAccountsLabels } from "@/i18n/bankAccounts";
+import type { Locale } from "@/i18n/locales";
+import { getCountryLabel, isCountryCodeOption } from "@/utils/countryOptions";
 const button =
   "rounded-lg border border-stroke-subtle px-4 py-2 text-sm font-semibold disabled:opacity-50";
 const navigateToStripe = (url: string) => window.location.assign(url);
@@ -28,7 +30,7 @@ export function BankAccountsPanel({
   recoveryScope = scope,
   accountIdentifier,
   principal,
-  email: initialEmail,
+  locale,
   t,
   refreshAccess,
   navigate = navigateToStripe,
@@ -37,13 +39,13 @@ export function BankAccountsPanel({
   recoveryScope?: string;
   accountIdentifier: string;
   principal: MonetizationPrincipal;
-  email: string;
+  locale: Locale;
   t: BankAccountsLabels;
   refreshAccess: () => unknown;
   navigate?: (url: string) => void;
 }) {
   const allowed = hasBankPermission(principal, accountIdentifier);
-  const [email, setEmail] = useState(initialEmail);
+  const countryHintId = useId();
   const [countryCode, setCountryCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
@@ -99,20 +101,14 @@ export function BankAccountsPanel({
       void refreshAccess();
     } else setMessage(fallback);
   };
-  const refresh = async () => {
-    const token = operation.current;
-    const result = await list.refetch();
-    if (!token.alive) return;
-    if (result.data?.ok) {
-      setVerification(false);
-      setMessage(null);
-    } else if (result.data) failure(result.data);
-  };
-  const run = async (kind: BankOperation) => {
+  const run = async (kind: BankOperation, latest = list.data) => {
     const token = operation.current;
     if (!token.alive || token.busy || denied || !allowed || listDenied) return;
-    const body = onboardingRequestSchema.safeParse({ email, countryCode });
-    if (kind === "onboarding" && !body.success) {
+    const body = onboardingRequestSchema.safeParse({ countryCode });
+    if (
+      kind === "onboarding" &&
+      (!body.success || !latest?.ok || !latest.data.onboardingCountryCodes?.includes(countryCode))
+    ) {
       setMessage("invalidForm");
       return;
     }
@@ -159,27 +155,33 @@ export function BankAccountsPanel({
   if (verification || needsVerification)
     return (
       <AccountSettingsPanel title={t.title} aria-label={t.title}>
-        <ExternalConnectionVerification
-          returnTo="bank-accounts"
-          verificationMessage={t.stepUp}
-          beforeRedirect={() =>
-            !pending || saveBankRecovery(recoveryScope, pending)
-          }
-          onVerified={async () => {
-            const token = operation.current;
-            const result = await list.refetch();
-            if (!token.alive) return;
-            setVerification(false);
-            if (!result.data?.ok) {
-              if (result.data) failure(result.data);
-              return;
+        <div className="mt-5">
+          <ExternalConnectionVerification
+            returnTo="bank-accounts"
+            verificationMessage={t.stepUp}
+            beforeRedirect={() =>
+              !pending || saveBankRecovery(recoveryScope, pending)
             }
-            if (pending) await run(pending);
-          }}
-        />
+            onVerified={async () => {
+              const token = operation.current;
+              const result = await list.refetch();
+              if (!token.alive) return;
+              setVerification(false);
+              if (!result.data?.ok) {
+                if (result.data) failure(result.data);
+                return;
+              }
+              if (pending) await run(pending, result.data);
+            }}
+          />
+        </div>
       </AccountSettingsPanel>
     );
   const data = list.data?.ok ? list.data.data : null;
+  const countryOptions = (data?.onboardingCountryCodes ?? [])
+    .filter(isCountryCodeOption)
+    .map((code) => ({ code, label: getCountryLabel(code, locale) }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale));
   return (
     <AccountSettingsPanel
       title={t.title}
@@ -228,7 +230,12 @@ export function BankAccountsPanel({
             <p role="status">
               {data.canReceivePayout ? t.payoutAvailable : t.payoutUnavailable}
             </p>
-            {!data.bankAccounts.length ? (
+            {!data.bankAccounts.length && !countryOptions.length ? (
+              <AccountStatusMessage variant="warning">
+                {t.countryOptionsUnavailable}
+              </AccountStatusMessage>
+            ) : null}
+            {!data.bankAccounts.length && countryOptions.length > 0 ? (
               <form
                 className="space-y-3"
                 onSubmit={(event) => {
@@ -237,22 +244,10 @@ export function BankAccountsPanel({
                 }}
               >
                 <label className="block">
-                  {t.email}
-                  <input
-                    aria-label={t.email}
-                    type="email"
-                    required
-                    maxLength={254}
-                    value={email}
-                    disabled={busy}
-                    onChange={(event) => setEmail(event.target.value)}
-                    className="mt-1 block w-full rounded-lg border border-stroke-subtle bg-surface-base p-3"
-                  />
-                </label>
-                <label className="block">
                   {t.country}
                   <select
                     aria-label={t.country}
+                    aria-describedby={countryHintId}
                     required
                     disabled={busy}
                     value={countryCode}
@@ -260,14 +255,16 @@ export function BankAccountsPanel({
                     className="mt-1 block w-full rounded-lg border border-stroke-subtle bg-surface-base p-3"
                   >
                     <option value="">{t.chooseCountry}</option>
-                    {(["JP", "KR", "US"] as const).map((code) => (
+                    {countryOptions.map(({ code, label }) => (
                       <option key={code} value={code}>
-                        {t[code]}
+                        {label}
                       </option>
                     ))}
                   </select>
                 </label>
-                <p className="text-sm text-text-muted">{t.countryHint}</p>
+                <p id={countryHintId} className="text-sm text-text-muted">
+                  {t.countryHint}
+                </p>
                 <button
                   type="submit"
                   className={button}
@@ -286,14 +283,6 @@ export function BankAccountsPanel({
             {t[message]}
           </AccountStatusMessage>
         ) : null}
-        <button
-          type="button"
-          className={button}
-          disabled={busy || list.isFetching}
-          onClick={() => void refresh()}
-        >
-          {t.refresh}
-        </button>
       </div>
     </AccountSettingsPanel>
   );

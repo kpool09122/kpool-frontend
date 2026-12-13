@@ -2,6 +2,7 @@ import { monetizationApiTypes } from "@kpool/types";
 import { z } from "zod";
 import { browserApiFetch } from "@/gateways/support/browserApiFetch";
 import { readApiErrorBody } from "@/gateways/support/apiError";
+import { isCountryCodeOption } from "@/utils/countryOptions";
 import type { MonetizationPrincipal } from "./monetizationPrincipal";
 export type BankFailure = { ok: false; status: number; code?: string };
 type BankResult<T> = { ok: true; data: T } | BankFailure;
@@ -13,7 +14,7 @@ export const bankAccountsSchema =
   });
 export const onboardingRequestSchema =
   monetizationApiTypes.schemas.OnboardSellerRequestBody.strict().extend({
-    email: z.string().email().max(254),
+    countryCode: monetizationApiTypes.schemas.SellerOnboardingCountryCode.refine(isCountryCodeOption),
   });
 export type BankOnboardingRequest = z.infer<typeof onboardingRequestSchema>;
 // Links are short-lived credentials. Restrict navigation and never persist/log them.

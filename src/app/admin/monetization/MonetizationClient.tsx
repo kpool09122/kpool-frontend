@@ -123,7 +123,7 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
       ) : null}
       {canReadBanks && activeTab === "banks" ? <BankAccountsPanel
         key={scope} scope={scope} recoveryScope={paymentCardScope(currentIdentity)} accountIdentifier={accountIdentifier} principal={state.principal}
-        email={currentIdentity.email ?? ""} t={bankAccountsDictionaries[locale]} refreshAccess={access.refreshAccess}
+        locale={locale} t={bankAccountsDictionaries[locale]} refreshAccess={access.refreshAccess}
       /> : null}
       {showPrincipalGroups ? <MonetizationGroupPanel editor={editor} t={admin} /> : null}
     </section>
