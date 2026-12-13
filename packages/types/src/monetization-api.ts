@@ -28,15 +28,16 @@ const BankAccountSummary = z
     isDefault: z.boolean(),
   })
   .passthrough();
+const SellerOnboardingCountryCode = z.string().regex(/^[A-Z]{2}$/);
 const BankAccounts = z
   .object({
     canReceivePayout: z.boolean(),
     bankAccounts: z.array(BankAccountSummary),
+    onboardingCountryCodes: z.array(SellerOnboardingCountryCode).optional(),
   })
   .passthrough();
-const SellerOnboardingCountryCode = z.enum(["JP", "KR", "US"]);
 const OnboardSellerRequestBody = z
-  .object({ email: z.string(), countryCode: SellerOnboardingCountryCode })
+  .object({ countryCode: SellerOnboardingCountryCode })
   .passthrough();
 const SellerOnboardingSummary = z
   .object({ onboardingUrl: z.string() })
