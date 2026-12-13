@@ -106,8 +106,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 async function register() {
-  await screen.findByText(t.empty);
-  fireEvent.change(screen.getByLabelText(t.country), {
+  fireEvent.change(await screen.findByLabelText(t.country), {
     target: { value: "CA" },
   });
   fireEvent.click(screen.getByRole("button", { name: t.register }));
@@ -151,7 +150,34 @@ it("keeps onboarding unavailable when the country list is missing", async () => 
   expect(screen.queryByRole("button", { name: t.register })).not.toBeInTheDocument();
 });
 
-it("uses API masked USD and payout state separately, resumes management, and reflects changes on return", async () => {
+it("matches bank logos by name and falls back for unknown banks or failed images", async () => {
+  const bankNames = ["三菱ＵＦＪ銀行", "JPMORGAN CHASE BANK, N.A.", "신한은행", "STRIPE TEST BANK"];
+  mocks.list.mockResolvedValue({
+    ok: true,
+    data: {
+      bankAccounts: bankNames.map((bankName) => ({
+        ...bank,
+        bankName,
+        payoutAccountIdentifier: bankName,
+      })),
+      canReceivePayout: true,
+    },
+  });
+  render(panel());
+
+  const [mufg, chase, shinhan, unknown] = await screen.findAllByRole("listitem");
+  expect(mufg.querySelector("img")).toHaveAttribute("src", "/bank-logos/mufg.svg");
+  expect(chase.querySelector("img")).toHaveAttribute("src", "/bank-logos/chase.svg");
+  expect(shinhan.querySelector("img")).toHaveAttribute("src", "/bank-logos/shinhan.svg");
+  expect(unknown.querySelector("img")).toBeNull();
+  expect(unknown.querySelector("svg")).toBeInTheDocument();
+
+  fireEvent.error(chase.querySelector("img")!);
+  expect(chase.querySelector("img")).toBeNull();
+  expect(chase.querySelector("svg")).toBeInTheDocument();
+});
+
+it("displays the masked bank account, resumes management, and reflects changes on return", async () => {
   mocks.list.mockResolvedValue({
     ok: true,
     data: { bankAccounts: [bank], canReceivePayout: false },
@@ -163,8 +189,7 @@ it("uses API masked USD and payout state separately, resumes management, and ref
   });
   const initial = render(panel());
   await screen.findByText(/Example Bank/);
-  expect(screen.getByText(/••••1234 USD/)).toBeInTheDocument();
-  expect(screen.getByText(t.payoutUnavailable)).toBeInTheDocument();
+  expect(screen.getByText(/•••• 1234 USD/)).toBeInTheDocument();
   fireEvent.click(screen.getByText(t.manage));
   await screen.findByText("Verify");
   fireEvent.click(screen.getByText("Verify"));
@@ -176,13 +201,13 @@ it("uses API masked USD and payout state separately, resumes management, and ref
   mocks.list.mockResolvedValue({
     ok: true,
     data: {
-      bankAccounts: [{ ...bank, last4: "5678", currency: "KRW" }],
+      bankAccounts: [{ ...bank, last4: "5678", currency: "krw" }],
       canReceivePayout: true,
     },
   });
   initial.unmount();
   const afterChange = render(panel());
-  await screen.findByText(/••••5678 KRW/);
+  await screen.findByText(/•••• 5678 KRW/);
   expect(screen.queryByText(/1234/)).not.toBeInTheDocument();
   mocks.list.mockResolvedValue({
     ok: true,
@@ -190,7 +215,7 @@ it("uses API masked USD and payout state separately, resumes management, and ref
   });
   afterChange.unmount();
   render(panel());
-  await screen.findByText(t.empty);
+  await screen.findByText(t.countryOptionsUnavailable);
   expect(screen.queryByText(t.manage)).not.toBeInTheDocument();
 });
 it("requires verification for reads, refetches after it, and never infers completion from the return URL", async () => {
@@ -202,7 +227,7 @@ it("requires verification for reads, refetches after it, and never infers comple
   render(panel());
   await screen.findByText("Verify");
   fireEvent.click(screen.getByText("Verify"));
-  await screen.findByText(t.empty);
+  await screen.findByRole("button", { name: t.register });
   expect(mocks.onboarding).not.toHaveBeenCalled();
 });
 it("shows a read failure after verification and loads the latest status on revisit", async () => {
@@ -230,7 +255,7 @@ it("shows a read failure after verification and loads the latest status on revis
   });
   initial.unmount();
   render(panel());
-  await screen.findByText(t.empty);
+  await screen.findByText(t.countryOptionsUnavailable);
 });
 it("does not load or offer actions without a grant", async () => {
   render(panel("A", { ...principal, policies: [] }));

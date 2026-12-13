@@ -59,6 +59,7 @@ const bank = {
   currency: "USD",
   isDefault: true,
 };
+const onboardingUrl = "https://accounts.stripe.com/r/acct_fixture#alu_fixture";
 for (const locale of ["ja", "en", "ko"] as const)
   for (const width of [1280, 390])
     test(`bank API fixture: ${locale} ${width}px onboarding, return, management, synchronized updates`, async ({
@@ -84,14 +85,13 @@ for (const locale of ["ja", "en", "ko"] as const)
         route.fulfill({ json: principal }),
       );
       let banks: (typeof bank)[] = [],
-        payout = false,
         onboarding = 0,
         management = 0;
       await page.route("**/api/monetization/bank-accounts", (route) =>
         route.fulfill({
           json: {
             bankAccounts: banks,
-            canReceivePayout: payout,
+            canReceivePayout: false,
             onboardingCountryCodes: ["CA", "JP"],
           },
         }),
@@ -104,7 +104,7 @@ for (const locale of ["ja", "en", "ko"] as const)
           });
           onboarding++;
           return route.fulfill({
-            json: { onboardingUrl: "https://connect.stripe.com/setup/fixture" },
+            json: { onboardingUrl },
           });
         },
       );
@@ -119,7 +119,7 @@ for (const locale of ["ja", "en", "ko"] as const)
           });
         },
       );
-      await page.route("https://connect.stripe.com/**", (route) =>
+      await page.route(/^https:\/\/(accounts|connect)\.stripe\.com\//, (route) =>
         route.fulfill({
           contentType: "text/html",
           body: "<h1>Stripe boundary fixture</h1>",
@@ -128,46 +128,47 @@ for (const locale of ["ja", "en", "ko"] as const)
       const path = "/admin/monetization/bank-accounts";
       await page.goto(path);
       const region = page.getByRole("region", { name: t.title, exact: true });
-      await expect(region.getByText(t.empty)).toBeVisible();
+      await expect(region.getByText(t.registrationDelay, { exact: true })).toBeVisible();
       await expect(page.getByRole("tab", { name: t.tab })).toHaveAttribute(
         "aria-selected",
         "true",
       );
       await region.getByLabel(t.country, { exact: true }).selectOption("CA");
       await region.getByRole("button", { name: t.register }).click();
-      await expect(page).toHaveURL("https://connect.stripe.com/setup/fixture");
+      await expect(page).toHaveURL(onboardingUrl);
       expect(onboarding).toBe(1);
       // Returning with no webhook state is not success; expiry must issue a fresh authorized POST.
       await page.goto(path);
-      await expect(region.getByText(t.empty)).toBeVisible();
+      await expect(region.getByRole("button", { name: t.register })).toBeVisible();
       expect(onboarding).toBe(1);
       await region.getByLabel(t.country, { exact: true }).selectOption("CA");
       await region.getByRole("button", { name: t.register }).click();
-      await expect(page).toHaveURL("https://connect.stripe.com/setup/fixture");
+      await expect(page).toHaveURL(onboardingUrl);
       expect(onboarding).toBe(2);
-      banks = [bank];
+      banks = [{ ...bank, bankName: "三菱UFJ銀行" }];
       await page.goto(path);
-      await expect(region.getByText(/••••1234 USD/)).toBeVisible();
-      await expect(region.getByText(t.payoutUnavailable)).toBeVisible();
+      await expect(region.getByText(/•••• 1234 USD/)).toBeVisible();
+      const logo = region.locator('img[src$="/bank-logos/mufg.svg"]');
+      await expect(logo).toBeVisible();
+      await expect
+        .poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth))
+        .toBeGreaterThan(0);
       await region.getByRole("button", { name: t.manage }).click();
       await expect(page).toHaveURL(
         "https://connect.stripe.com/express/fixture",
       );
       expect(management).toBe(1);
-      banks = [{ ...bank, last4: "5678", currency: "KRW" }];
-      payout = true;
+      banks = [{ ...bank, bankName: "신한은행", last4: "5678", currency: "KRW" }];
       await page.goto(path);
-      await expect(region.getByText(/••••5678 KRW/)).toBeVisible();
-      await expect(region.getByText(t.payoutAvailable)).toBeVisible();
+      await expect(region.getByText(/•••• 5678 KRW/)).toBeVisible();
       await region.scrollIntoViewIfNeeded();
       await page.screenshot({
         path: info.outputPath("bank-accounts.png"),
         fullPage: true,
       });
       banks = [];
-      payout = false;
       await page.reload();
-      await expect(region.getByText(t.empty)).toBeVisible();
+      await expect(region.getByRole("button", { name: t.register })).toBeVisible();
       await expect(region.getByRole("button", { name: t.manage })).toHaveCount(
         0,
       );

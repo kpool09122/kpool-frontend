@@ -22,8 +22,9 @@ import type { MonetizationPrincipal } from "@/gateways/monetization/monetization
 import type { BankAccountsLabels } from "@/i18n/bankAccounts";
 import type { Locale } from "@/i18n/locales";
 import { getCountryLabel, isCountryCodeOption } from "@/utils/countryOptions";
-const button =
-  "rounded-lg border border-stroke-subtle px-4 py-2 text-sm font-semibold disabled:opacity-50";
+import { BankAccountLogo } from "./BankAccountLogo";
+const primaryButton =
+  "rounded-lg bg-brand-primary px-5 py-2.5 text-sm font-semibold text-on-primary transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60";
 const navigateToStripe = (url: string) => window.location.assign(url);
 export function BankAccountsPanel({
   scope,
@@ -46,6 +47,7 @@ export function BankAccountsPanel({
 }) {
   const allowed = hasBankPermission(principal, accountIdentifier);
   const countryHintId = useId();
+  const onboardingFormId = useId();
   const [countryCode, setCountryCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
@@ -182,11 +184,31 @@ export function BankAccountsPanel({
     .filter(isCountryCodeOption)
     .map((code) => ({ code, label: getCountryLabel(code, locale) }))
     .sort((a, b) => a.label.localeCompare(b.label, locale));
+  const canRegister =
+    data !== null && data.bankAccounts.length === 0 && countryOptions.length > 0;
   return (
     <AccountSettingsPanel
       title={t.title}
       aria-label={t.title}
-      description={t.description}
+      action={data?.bankAccounts.length ? (
+        <button
+          type="button"
+          className={primaryButton}
+          disabled={busy || list.isFetching}
+          onClick={() => void run("management")}
+        >
+          {t.manage}
+        </button>
+      ) : canRegister ? (
+        <button
+          type="submit"
+          form={onboardingFormId}
+          className={primaryButton}
+          disabled={busy || list.isFetching}
+        >
+          {t.register}
+        </button>
+      ) : null}
     >
       <div className="mt-5 space-y-4">
         {list.isPending ? (
@@ -198,45 +220,34 @@ export function BankAccountsPanel({
         ) : (
           <>
             {data.bankAccounts.length ? (
-              <div className="space-y-3">
-                <ul className="space-y-3">
-                  {data.bankAccounts.map((bank) => (
-                    <li
-                      key={bank.payoutAccountIdentifier}
-                      className="break-words rounded-lg border border-stroke-subtle p-4"
-                    >
-                      {bank.bankName ?? t.unknownBank} ••••
-                      {bank.last4 && /^\d{4}$/.test(bank.last4)
-                        ? bank.last4
-                        : "—"}{" "}
-                      {bank.currency ?? "—"}
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  type="button"
-                  className={button}
-                  disabled={busy || list.isFetching}
-                  onClick={() => void run("management")}
-                >
-                  {t.manage}
-                </button>
-              </div>
-            ) : (
-              <AccountStatusMessage variant="empty">
-                {t.empty}
-              </AccountStatusMessage>
-            )}
-            <p role="status">
-              {data.canReceivePayout ? t.payoutAvailable : t.payoutUnavailable}
-            </p>
+              <ul className="space-y-3">
+                {data.bankAccounts.map((bank) => (
+                  <li
+                    key={bank.payoutAccountIdentifier}
+                    className="flex items-center gap-3 rounded-lg border border-stroke-subtle p-3 sm:p-4"
+                  >
+                    <BankAccountLogo bankName={bank.bankName} />
+                    <div className="min-w-0">
+                      <p className="wrap-break-word font-semibold">
+                        {bank.bankName ?? t.unknownBank}
+                      </p>
+                      <p className="mt-0.5 text-sm tabular-nums text-text-muted">
+                        •••• {bank.last4 && /^\d{4}$/.test(bank.last4) ? bank.last4 : "—"}{" "}
+                        {bank.currency?.toUpperCase() ?? "—"}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {!data.bankAccounts.length && !countryOptions.length ? (
               <AccountStatusMessage variant="warning">
                 {t.countryOptionsUnavailable}
               </AccountStatusMessage>
             ) : null}
-            {!data.bankAccounts.length && countryOptions.length > 0 ? (
+            {canRegister ? (
               <form
+                id={onboardingFormId}
                 className="space-y-3"
                 onSubmit={(event) => {
                   event.preventDefault();
@@ -265,13 +276,7 @@ export function BankAccountsPanel({
                 <p id={countryHintId} className="text-sm text-text-muted">
                   {t.countryHint}
                 </p>
-                <button
-                  type="submit"
-                  className={button}
-                  disabled={busy || list.isFetching}
-                >
-                  {t.register}
-                </button>
+                <p className="text-sm text-text-muted">{t.registrationDelay}</p>
               </form>
             ) : null}
           </>
