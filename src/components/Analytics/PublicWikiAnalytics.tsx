@@ -23,10 +23,10 @@ export function PublicWikiAnalytics({ wiki, children }: { wiki: WikiDetail; chil
   const trackLink = (event: MouseEvent<HTMLDivElement>) => {
     if (!analytics || (event.type === "auxclick" ? event.button !== 1 : event.button !== 0)) return;
     const element = event.target instanceof Element ? event.target : null;
-    const anchor = element?.closest<HTMLAnchorElement>("a[data-wiki-link-placement]");
+    const anchor = element?.closest<HTMLAnchorElement>("a[href]");
     if (!anchor || !event.currentTarget.contains(anchor)) return;
-    const placement = anchor.dataset.wikiLinkPlacement;
-    if (!isPlacement(placement)) return;
+    const value = anchor.dataset.wikiLinkPlacement;
+    const placement = isPlacement(value) ? value : "other";
     analytics.linkClick(subject, {
       href: anchor.href,
       placement,

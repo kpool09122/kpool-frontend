@@ -5,7 +5,7 @@ export type AnalyticsWiki = Pick<WikiDetail,
   "wikiIdentifier" | "translationSetIdentifier" | "resourceType" | "language" | "slug"
 > & { title: string };
 
-export type WikiLinkPlacement = "basic_info" | "related_profile" | "body";
+export type WikiLinkPlacement = "basic_info" | "related_profile" | "body" | "other";
 export type WikiLinkTarget = {
   href: string;
   placement: WikiLinkPlacement;
@@ -42,7 +42,17 @@ const wikiFields = (wiki: AnalyticsWiki) => ({
 type BrowserContext = { location: string; referrer: string };
 
 const emptyWikiFields = { wiki_id: null, wiki_translation_set_id: null, wiki_type: null, wiki_language: null };
-const emptyLinkFields = { target_wiki_id: null, target_wiki_type: null, target_wiki_language: null, link_path: null, link_placement: null };
+const emptyLinkFields = { target_wiki_id: null, target_wiki_type: null, target_wiki_language: null, link_path: null, link_placement: null, link_type: null, link_host: null };
+
+// Closed vocabularies, not a free-text campaign channel. Classification belongs to Analyze.
+const allowedSources = new Set(["google", "yahoo", "bing", "x", "twitter", "instagram", "tiktok", "facebook", "youtube", "chatgpt", "gemini", "claude", "perplexity", "copilot"]);
+const allowedMediums = new Set(["organic", "social", "referral", "ai", "cpc", "email"]);
+const allowedCampaignValue = (url: URL, key: string, allowed: Set<string>) => {
+  const values = url.searchParams.getAll(key);
+  const value = values.length === 1 ? values[0].toLowerCase() : "";
+  return allowed.has(value) ? value : null;
+};
+const normalizedHost = (url: URL) => url.hostname.toLowerCase().replace(/\.$/, "");
 
 // URL queries, fragments and referrer credentials must never reach analytics.
 const safeLocation = (value: string) => {
@@ -60,6 +70,7 @@ export const createWikiAnalytics = (
   let currentPath: string | null = null;
   let currentLocation = "";
   let referrer = "";
+  let sourceFields = { referrer_wiki_id: null as string | null, referrer_host: null as string | null, entry_utm_source: null as string | null, entry_utm_medium: null as string | null };
   let viewed = false;
   let suspended = false;
   let context: AnalyticsEvent | null = null;
@@ -73,7 +84,8 @@ export const createWikiAnalytics = (
   };
   const setContext = (fields = emptyWikiFields as Record<string, string | null>, title = "k-pool") => {
     context = {
-      event: "analytics_context", analytics_schema_version: 1,
+      event: "analytics_context", analytics_schema_version: 2,
+      ...sourceFields,
       ...fields, ...emptyLinkFields,
       page_location: currentLocation, page_referrer: referrer, page_title: title,
     };
@@ -83,7 +95,17 @@ export const createWikiAnalytics = (
     if (pathname === currentPath) return;
     const browser = readBrowser();
     suspend();
+    const initial = currentPath === null;
     referrer = currentLocation || safeLocation(browser.referrer);
+    const entrance = URL.canParse(browser.location) ? new URL(browser.location) : null;
+    const source = URL.canParse(referrer) ? new URL(referrer) : null;
+    const externalEntrance = initial && entrance && (!source || source.origin !== entrance.origin);
+    sourceFields = {
+      referrer_wiki_id: initial || typeof context?.wiki_id !== "string" ? null : context.wiki_id,
+      referrer_host: source ? normalizedHost(source) : null,
+      entry_utm_source: externalEntrance ? allowedCampaignValue(entrance, "utm_source", allowedSources) : null,
+      entry_utm_medium: externalEntrance ? allowedCampaignValue(entrance, "utm_medium", allowedMediums) : null,
+    };
     currentPath = pathname;
     currentLocation = safeLocation(browser.location);
     viewed = false;
@@ -117,22 +139,28 @@ export const createWikiAnalytics = (
     },
     linkClick(pathname: string, wiki: AnalyticsWiki, target: WikiLinkTarget) {
       observeNavigation(pathname);
-      if (!matchesWiki(pathname, wiki) || !URL.canParse(target.href, currentLocation)) return;
-      const url = new URL(target.href, currentLocation);
-      if (url.origin !== new URL(currentLocation).origin) return;
-      const route = parseWikiPath(url.pathname);
-      if (!route) return;
+      const location = readBrowser().location;
+      if (!matchesWiki(pathname, wiki) || !URL.canParse(location) || !URL.canParse(target.href, location)) return;
+      const url = new URL(target.href, location);
+      if (url.protocol !== "https:" && url.protocol !== "http:") return;
+      const current = new URL(location);
+      const internal = url.origin === current.origin;
+      if (internal && url.pathname === current.pathname && url.search === current.search && url.href.includes("#")) return;
+      const route = internal ? parseWikiPath(url.pathname) : null;
       send({
         event: "wiki_link_click",
-        analytics_schema_version: 1,
+        analytics_schema_version: 2,
+        ...sourceFields,
         ...wikiFields(wiki),
         page_location: currentLocation,
         page_referrer: referrer,
         page_title: wiki.title,
-        target_wiki_id: target.wikiIdentifier ?? null,
-        target_wiki_type: target.resourceType && isWikiResourceType(target.resourceType)
-          ? target.resourceType : getWikiResourceTypeFromSlug(route.slug),
-        target_wiki_language: route.language,
+        target_wiki_id: route ? target.wikiIdentifier ?? null : null,
+        target_wiki_type: route ? (target.resourceType && isWikiResourceType(target.resourceType)
+          ? target.resourceType : getWikiResourceTypeFromSlug(route.slug)) : null,
+        target_wiki_language: route?.language ?? null,
+        link_type: route ? "wiki" : internal ? "internal" : "external",
+        link_host: internal ? null : normalizedHost(url),
         link_path: url.pathname,
         link_placement: target.placement,
       });

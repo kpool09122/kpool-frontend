@@ -91,6 +91,26 @@ describe("public Wiki measurement boundary", () => {
     expect(prevented).toEqual([false, false, false, false]);
   });
 
+  it("captures unannotated internal/external links once without preventing modified or middle clicks", () => {
+    window.history.replaceState({}, "", navigation.pathname);
+    const prevented: boolean[] = [];
+    render(<AnalyticsProvider containerId="GTM-TEST"><PublicWikiAnalytics wiki={wiki}>
+      <a href="https://EXAMPLE.COM/news?token=private#private" target="_blank" onClick={(e) => { prevented.push(e.defaultPrevented); e.preventDefault(); }} onAuxClick={(e) => { prevented.push(e.defaultPrevented); e.preventDefault(); }}><span>External</span></a>
+      <Link href="/contact" onClick={(e) => e.preventDefault()}>Contact</Link>
+      <a href="#section" onClick={(e) => e.preventDefault()}>Section</a>
+    </PublicWikiAnalytics></AnalyticsProvider>);
+    fireEvent.click(screen.getByText("External"), { ctrlKey: true });
+    fireEvent(screen.getByText("External"), new MouseEvent("click", { button: 1, bubbles: true }));
+    fireEvent(screen.getByText("External"), new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
+    fireEvent.click(screen.getByText("Contact"));
+    fireEvent.click(screen.getByText("Section"));
+    const clicks = events().filter((event) => event.event === "wiki_link_click");
+    expect(clicks).toHaveLength(3);
+    expect(clicks[0]).toMatchObject({ link_type: "external", link_host: "example.com", link_path: "/news", link_placement: "other" });
+    expect(clicks[2]).toMatchObject({ link_type: "internal", link_path: "/contact" });
+    expect(prevented).toEqual([false, false, false]);
+  });
+
   it("does not measure when disabled", () => {
     render(<AnalyticsProvider containerId={null}><PublicWikiAnalytics wiki={wiki}><span>Wiki</span></PublicWikiAnalytics></AnalyticsProvider>);
     expect(events()).toEqual([]);

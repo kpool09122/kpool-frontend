@@ -5,6 +5,20 @@ const { tag: tags, trigger: triggers } = candidate.containerVersion;
 const parameter = (tag: typeof tags[number], key: string) => tag.parameter.find((item) => item.key === key);
 
 describe("GTM import candidate contract (not a live Google tag test)", () => {
+  it("maps the v2 traffic fields on Google context and all events without stale link fields", () => {
+    const fields = ["referrer_wiki_id", "referrer_host", "entry_utm_source", "entry_utm_medium", "link_type", "link_host", "target_wiki_id", "target_wiki_type", "target_wiki_language", "link_path", "link_placement"];
+    for (const tag of tags) {
+      const settings = parameter(tag, tag.type === "googtag" ? "configSettingsTable" : "eventSettingsTable")?.list;
+      for (const field of fields) {
+        expect(settings, `${tag.name}: ${field}`).toContainEqual({ type: "MAP", map: [
+          { type: "TEMPLATE", key: "parameter", value: field },
+          { type: "TEMPLATE", key: "parameterValue", value: `{{DLV - ${field}}}` },
+        ] });
+        expect(candidate.containerVersion.variable).toContainEqual(expect.objectContaining({ name: `DLV - ${field}`, type: "v" }));
+      }
+    }
+  });
+
   it("maps both App and Wiki views into exactly one page_view tag in the same property", () => {
     const views = tags.filter((tag) => parameter(tag, "eventName")?.value === "page_view");
     expect(views).toHaveLength(1);
