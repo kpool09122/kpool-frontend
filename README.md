@@ -4,7 +4,7 @@ This project is managed with `pnpm`.
 
 ## Requirements
 
-- Node.js `26.13.1`
+- Node.js `26.15.0`
 - `pnpm` `12.4.2`
 - `task` `3.x`
 
