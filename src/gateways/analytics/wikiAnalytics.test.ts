@@ -55,6 +55,55 @@ describe("Wiki analytics", () => {
     expect(send.mock.calls[3][0].page_referrer).toBe("https://kpool.test/ja/wiki/tl-member");
   });
 
+  it("attributes Google → A → B to the immediate page, not the entrance campaign", () => {
+    const { browser, send, tracker } = setup();
+    browser.location = `https://kpool.test${path}?utm_source=google&utm_medium=organic&secret=private`;
+    browser.referrer = "https://user:password@WWW.Google.COM/search?q=private#private";
+    tracker.pageView(path, wiki);
+    expect(send.mock.calls[0][0]).toMatchObject({
+      analytics_schema_version: 2, referrer_wiki_id: null, referrer_host: "www.google.com",
+      entry_utm_source: "google", entry_utm_medium: "organic", page_referrer: "https://www.google.com/search",
+    });
+    browser.location = "https://kpool.test/ja/wiki/tl-member?utm_source=google";
+    tracker.pageView("/ja/wiki/tl-member", { ...wiki, wikiIdentifier: "member-ja", slug: "tl-member" });
+    expect(send.mock.calls[1][0]).toMatchObject({
+      referrer_wiki_id: "wiki-ja", referrer_host: "kpool.test",
+      entry_utm_source: null, entry_utm_medium: null, page_referrer: `https://kpool.test${path}`,
+    });
+  });
+
+  it.each([
+    ["utm_source=CHATGPT&utm_medium=AI", "chatgpt", "ai"],
+    ["utm_source=person%40example.com&utm_medium=secret", null, null],
+    ["utm_source=google&utm_source=claude&utm_medium=organic&utm_medium=ai", null, null],
+    ["utm_source=google.evil.test&utm_medium=referral", null, "referral"],
+    ["", null, null],
+  ])("only sends closed-vocabulary entrance UTM: %s", (query, source, medium) => {
+    const { browser, tracker, send } = setup();
+    browser.location = `https://kpool.test${path}?${query}`;
+    browser.referrer = "";
+    tracker.pageView(path, wiki);
+    expect(send.mock.calls[0][0]).toMatchObject({ entry_utm_source: source, entry_utm_medium: medium, referrer_host: null });
+    expect(send.mock.calls[0][0].page_location).toBe(`https://kpool.test${path}`);
+  });
+
+  it("keeps referrer paths but does not invent Wiki IDs after reload or a pending Wiki", () => {
+    const { browser, tracker, send } = setup();
+    browser.referrer = "https://kpool.test/ja/wiki/gr-previous?token=secret#private";
+    tracker.pageView(path, wiki);
+    expect(send.mock.calls[0][0]).toMatchObject({ referrer_wiki_id: null, page_referrer: "https://kpool.test/ja/wiki/gr-previous", entry_utm_source: null });
+    browser.location = "https://kpool.test/ja/wiki/gr-pending";
+    tracker.observeNavigation("/ja/wiki/gr-pending");
+    browser.location = `https://kpool.test${path}`;
+    tracker.pageView(path, wiki);
+    expect(send.mock.calls[1][0]).toMatchObject({ referrer_wiki_id: null, page_referrer: "https://kpool.test/ja/wiki/gr-pending" });
+    browser.location = "https://kpool.test/contact";
+    tracker.observeNavigation("/contact");
+    browser.location = `https://kpool.test${path}`;
+    tracker.pageView(path, wiki);
+    expect(send.mock.calls[2][0]).toMatchObject({ referrer_wiki_id: null, entry_utm_source: null, page_referrer: "https://kpool.test/contact" });
+  });
+
   it("keeps translations separate while retaining their shared identity", () => {
     const { browser, send, tracker } = setup();
     tracker.pageView(path, wiki);
@@ -88,12 +137,21 @@ describe("Wiki analytics", () => {
     expect(send.mock.calls.filter(([event]) => event.event === "wiki_page_view")).toHaveLength(1);
   });
 
-  it("ignores external links, edit links and malformed paths", () => {
+  it("records external and internal HTTP links, excluding same-page anchors and unsafe protocols", () => {
     const { send, tracker } = setup();
-    for (const href of ["https://external.test/ja/wiki/gr-example", `${path}/edit`, "/admin/wiki/foo", "/contact", "/ja/wiki/%E0%A4%A", "javascript:alert(1)"]) {
+    tracker.pageView(path, wiki);
+    tracker.linkClick(path, wiki, { href: "https://user:password@EXAMPLE.COM./news?secret=private#private", placement: "body", wikiIdentifier: "not-a-wiki" });
+    tracker.linkClick(path, wiki, { href: "/contact?secret=private", placement: "body" });
+    expect(send.mock.calls[1][0]).toMatchObject({
+      analytics_schema_version: 2, link_type: "external", link_host: "example.com", link_path: "/news",
+      target_wiki_id: null, target_wiki_type: null, target_wiki_language: null,
+    });
+    expect(send.mock.calls[2][0]).toMatchObject({ link_type: "internal", link_host: null, link_path: "/contact" });
+    for (const href of ["#", "#section", `${path}?utm_source=newsletter#section`, "mailto:user@example.com", "tel:123", "javascript:alert(1)", "data:text/plain,hello"]) {
       tracker.linkClick(path, wiki, { href, placement: "body" });
     }
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(send.mock.calls)).not.toMatch(/password|secret|private|not-a-wiki/);
   });
 
   afterEach(() => { vi.restoreAllMocks(); delete (window as Window & { dataLayer?: unknown[] }).dataLayer; });
