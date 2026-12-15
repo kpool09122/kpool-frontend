@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dictionaries } from "@/i18n/dictionaries";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { AnalyzeClient } from "./AnalyzeClient";
-vi.mock("./AnalyzeDashboard", () => ({ AnalyzeDashboard: () => <section aria-label="分析レポート" /> }));
+vi.mock("./AnalyzeTabs", () => ({ AnalyzeTabs: () => <section aria-label="分析レポート" /> }));
 const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   fetch: vi.fn(),

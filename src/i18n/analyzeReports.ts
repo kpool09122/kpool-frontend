@@ -1,5 +1,42 @@
 export const analyzeReportDictionaries = {
   ja: {
+    trafficValues: "件数 · 割合",
+    summary: "サマリー",
+    traffic: "流入・遷移",
+    selectSingleWiki: "Wikiを1つ選択してください。",
+    inbound: "流入元",
+    outbound: "遷移先",
+    inboundDenominator: "計測した閲覧（100%の分母）",
+    outboundDenominator: "計測したリンククリック（100%の分母）",
+    trafficDenominator:
+      "分類・内訳の割合は、どちらも方向全体の分母に対する割合です（親分類比ではありません）。",
+    clickWarning:
+      "リンククリックは、遷移先のページ表示成功や離脱率を意味しません。",
+    trafficRounding:
+      "割合はAPIの値です。丸めにより合計が100%にならないことがあります。— は割合を算出できない状態です。",
+    partialTraffic:
+      "不完全な期間です。取得済み件数を表示し、割合は表示しません。",
+    updatedAt: "更新日時",
+    unresolvedLanguage: "言語不明",
+    unresolvedCounterpart: "参照先不明",
+    trafficCategories: {
+      wiki: "他Wiki",
+      internal_other: "サイト内その他ページ",
+      search_google: "検索 · Google",
+      search_yahoo: "検索 · Yahoo!",
+      search_bing: "検索 · Bing",
+      search_other: "検索 · その他",
+      social_x: "SNS · X",
+      social_instagram: "SNS · Instagram",
+      social_tiktok: "SNS · TikTok",
+      social_other: "SNS · その他",
+      ai_chatgpt: "AI · ChatGPT",
+      ai_gemini: "AI · Gemini",
+      ai_claude: "AI · Claude",
+      ai_other: "AI · その他",
+      external_other: "その他外部サイト",
+      direct_unknown: "直接アクセス・参照元不明",
+    },
     title: "分析レポート",
     app: "アプリ概要",
     wiki: "Wiki分析",
@@ -74,6 +111,43 @@ export const analyzeReportDictionaries = {
     countrySubmitters: "国別提出者数（合算不可）",
   },
   en: {
+    trafficValues: "Count · Percentage",
+    summary: "Summary",
+    traffic: "Traffic",
+    selectSingleWiki: "Select one Wiki.",
+    inbound: "Inbound sources",
+    outbound: "Outbound destinations",
+    inboundDenominator: "Measured page views (100% denominator)",
+    outboundDenominator: "Measured link clicks (100% denominator)",
+    trafficDenominator:
+      "Category and detail percentages both use the full direction denominator, not the parent category.",
+    clickWarning:
+      "Link clicks do not prove destination page loads and are not a bounce rate.",
+    trafficRounding:
+      "Percentages come from the API. Rounding may make the sum differ from 100%. — means a percentage is unavailable.",
+    partialTraffic:
+      "Incomplete period. Known counts are shown; percentages are unavailable.",
+    updatedAt: "Updated at",
+    unresolvedLanguage: "Unknown language",
+    unresolvedCounterpart: "Unknown counterpart",
+    trafficCategories: {
+      wiki: "Other Wikis",
+      internal_other: "Other internal pages",
+      search_google: "Search · Google",
+      search_yahoo: "Search · Yahoo!",
+      search_bing: "Search · Bing",
+      search_other: "Search · Other",
+      social_x: "Social · X",
+      social_instagram: "Social · Instagram",
+      social_tiktok: "Social · TikTok",
+      social_other: "Social · Other",
+      ai_chatgpt: "AI · ChatGPT",
+      ai_gemini: "AI · Gemini",
+      ai_claude: "AI · Claude",
+      ai_other: "AI · Other",
+      external_other: "Other external sites",
+      direct_unknown: "Direct / unknown",
+    },
     title: "Analysis reports",
     app: "App overview",
     wiki: "Wiki analysis",
@@ -90,8 +164,7 @@ export const analyzeReportDictionaries = {
     loading: "Loading reports…",
     invalid:
       "Check the dates: use an available end date and a period of at most six calendar months.",
-    httpError:
-      "Failed to load the analysis report. Please try again later.",
+    httpError: "Failed to load the analysis report. Please try again later.",
     invalidRequest: "Invalid reporting period or query.",
     forbidden:
       "Analysis is unavailable due to permissions or suspension. Refresh status.",
@@ -148,6 +221,43 @@ export const analyzeReportDictionaries = {
     countrySubmitters: "Country submitters (not additive)",
   },
   ko: {
+    trafficValues: "건수 · 비율",
+    summary: "요약",
+    traffic: "유입·이동",
+    selectSingleWiki: "Wiki를 하나 선택하세요.",
+    inbound: "유입 경로",
+    outbound: "이동 대상",
+    inboundDenominator: "측정된 조회 (100% 분모)",
+    outboundDenominator: "측정된 링크 클릭 (100% 분모)",
+    trafficDenominator:
+      "분류와 상세 비율은 모두 해당 방향 전체의 분모 기준이며 상위 분류 기준이 아닙니다.",
+    clickWarning:
+      "링크 클릭은 대상 페이지의 표시 성공이나 이탈률을 의미하지 않습니다.",
+    trafficRounding:
+      "API 비율을 표시합니다. 반올림으로 합계가 100%와 다를 수 있습니다. — 는 비율을 계산할 수 없음을 뜻합니다.",
+    partialTraffic:
+      "불완전한 기간입니다. 수집된 건수만 표시하며 비율은 표시하지 않습니다.",
+    updatedAt: "갱신 일시",
+    unresolvedLanguage: "언어 불명",
+    unresolvedCounterpart: "대상 불명",
+    trafficCategories: {
+      wiki: "다른 Wiki",
+      internal_other: "사이트 내 기타 페이지",
+      search_google: "검색 · Google",
+      search_yahoo: "검색 · Yahoo!",
+      search_bing: "검색 · Bing",
+      search_other: "검색 · 기타",
+      social_x: "SNS · X",
+      social_instagram: "SNS · Instagram",
+      social_tiktok: "SNS · TikTok",
+      social_other: "SNS · 기타",
+      ai_chatgpt: "AI · ChatGPT",
+      ai_gemini: "AI · Gemini",
+      ai_claude: "AI · Claude",
+      ai_other: "AI · 기타",
+      external_other: "기타 외부 사이트",
+      direct_unknown: "직접 접속·유입 불명",
+    },
     title: "분석 보고서",
     app: "App 개요",
     wiki: "Wiki 분석",
@@ -164,8 +274,7 @@ export const analyzeReportDictionaries = {
     loading: "보고서를 불러오는 중…",
     invalid:
       "날짜를 확인하세요. 선택 가능한 종료일까지, 기간은 최대 6개월입니다.",
-    httpError:
-      "분석 보고서를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
+    httpError: "분석 보고서를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.",
     invalidRequest: "기간 또는 조회 조건이 올바르지 않습니다.",
     forbidden:
       "분석 권한이 없거나 이용이 정지되었습니다. 페이지를 새로고침하세요.",

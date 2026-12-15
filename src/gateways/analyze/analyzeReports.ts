@@ -1,6 +1,16 @@
 import { analyzeApiTypes } from "@kpool/types";
 import { z } from "zod";
 import { browserApiFetch } from "@/gateways/support/browserApiFetch";
+export type WikiTrafficReport = z.infer<typeof analyzeApiTypes.schemas.WikiTrafficReport>;
+export type TrafficDirectionReport = z.infer<typeof analyzeApiTypes.schemas.TrafficDirectionReport>;
+export async function getWikiTrafficReport(query: string, signal?: AbortSignal): Promise<ReportResult<WikiTrafficReport>> {
+  try {
+    const response = await browserApiFetch(`/api/analyze/wiki/traffic?${query}`, { credentials: "include", cache: "no-store", signal });
+    if (!response.ok) return { status: "error", httpStatus: response.status };
+    const parsed = analyzeApiTypes.schemas.WikiTrafficReport.safeParse(await response.json());
+    return parsed.success ? { status: "available", report: parsed.data } : { status: "error", httpStatus: 502 };
+  } catch { return { status: "error", httpStatus: 502 }; }
+}
 export type MetricReport = z.infer<typeof analyzeApiTypes.schemas.MetricReport>;
 export type AppReport = z.infer<
   typeof analyzeApiTypes.schemas.AppDailySummaryReport
