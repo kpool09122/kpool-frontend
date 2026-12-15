@@ -1071,7 +1071,7 @@ const SongDraftWikiTalentSummary = z
     mbti: z.string().nullable(),
     zodiacSign: z.string().nullable(),
     englishLevel: z.string().nullable(),
-    height: z.union([z.number(), z.string()]).nullable(),
+    height: z.union([z.number(), z.string()]),
     bloodType: z.string().nullable(),
     fandomName: z.string(),
   })
@@ -1161,7 +1161,7 @@ const TalentDraftWikiBasic = z
     mbti: z.string().nullable(),
     zodiacSign: z.string().nullable(),
     englishLevel: z.string().nullable(),
-    height: z.union([z.number(), z.string()]).nullable(),
+    height: z.union([z.number(), z.string()]),
     bloodType: z.string().nullable(),
     fandomName: z.string(),
     groups: z.array(TalentDraftWikiGroupSummary),
@@ -1537,7 +1537,7 @@ const TalentWikiBasicInput = z
     englishLevel: z
       .enum(["native", "fluent", "conversational", "basic", "none"])
       .nullish(),
-    height: z.union([z.number(), z.string()]).nullish(),
+    height: z.union([z.number(), z.string()]).optional(),
     bloodType: z.enum(["A", "B", "O", "AB"]).nullish(),
     fandomName: z.string().optional(),
     groupIdentifiers: z.array(KPool_Common_Uuid).optional(),

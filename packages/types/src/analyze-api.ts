@@ -162,6 +162,77 @@ const WikiRegionalDailySummaryReport = z
     publications: RegionalMetricReport,
   })
   .passthrough();
+const TrafficWiki = z
+  .object({
+    wikiIdentifier: KPool_Common_Uuid.uuid(),
+    displayName: z.string().nullable(),
+    language: z.string().nullable(),
+  })
+  .passthrough();
+const TrafficDetail = z
+  .object({
+    counterpart: z.string(),
+    wiki: TrafficWiki.nullable(),
+    domain: z.string().nullable(),
+    count: z.string(),
+    percentage: z.string().nullable(),
+  })
+  .passthrough();
+const TrafficCategoryReport = z
+  .object({
+    category: z.enum([
+      "wiki",
+      "internal_other",
+      "search_google",
+      "search_yahoo",
+      "search_bing",
+      "search_other",
+      "social_x",
+      "social_instagram",
+      "social_tiktok",
+      "social_other",
+      "ai_chatgpt",
+      "ai_gemini",
+      "ai_claude",
+      "ai_other",
+      "external_other",
+      "direct_unknown",
+    ]),
+    count: z.string(),
+    percentage: z.string().nullable(),
+    breakdown: z.array(TrafficDetail),
+  })
+  .passthrough();
+const TrafficDay = z
+  .object({
+    day: z.string(),
+    availability: z.enum(["measured", "not_collected", "incomplete"]),
+    denominator: z.string().nullable(),
+    quality: z.array(z.string()),
+    updatedAt: z.string().nullable(),
+    classificationVersion: z.string().nullable(),
+    schemaVersion: z.string().nullable(),
+  })
+  .passthrough();
+const TrafficDirectionReport = z
+  .object({
+    denominator: z.string().nullable(),
+    availability: z.enum(["measured", "not_collected", "incomplete"]),
+    quality: z.array(z.string()),
+    updatedAt: z.string().nullable(),
+    categories: z.array(TrafficCategoryReport),
+    days: z.array(TrafficDay),
+  })
+  .passthrough();
+const WikiTrafficReport = z
+  .object({
+    from: z.string(),
+    to: z.string(),
+    wiki: TrafficWiki,
+    inbound: TrafficDirectionReport,
+    outbound: TrafficDirectionReport,
+  })
+  .passthrough();
 const KPool_Common_PrincipalStatusConflictProblem = KPool_Common_ProblemDetails;
 
 export const schemas = {
@@ -183,6 +254,12 @@ export const schemas = {
   wikiIdentifier,
   WikiDailySummaryReport,
   WikiRegionalDailySummaryReport,
+  TrafficWiki,
+  TrafficDetail,
+  TrafficCategoryReport,
+  TrafficDay,
+  TrafficDirectionReport,
+  WikiTrafficReport,
   KPool_Common_PrincipalStatusConflictProblem,
 };
 
@@ -517,6 +594,68 @@ const endpoints = makeApi([
       },
     ],
     response: WikiRegionalDailySummaryReport,
+    errors: [
+      {
+        status: 400,
+        description: `The server could not understand the request due to invalid syntax.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/wiki/traffic",
+    alias: "AnalysisOperations_getWikiTrafficReport",
+    description: `Wiki traffic for exactly one required language-specific Wiki UUID, under the existing analysis:view authorization rules including other owners&#x27; Wikis. Language follows that Wiki; no independent language/translation-set filter. Inclusive UTC dates, at most six calendar months, ending at UTC D-3 or earlier. Missing/deleted public Wiki labels are null without discarding stored traffic. Invalid period: 400; missing/malformed query: 422; unauthenticated: 401; missing grant, Deny or inactive Account/principals: 403. Server errors use existing ProblemDetails. Authorization is rechecked on each direct Query/HTTP call.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "from",
+        type: "Query",
+        schema: z.string(),
+      },
+      {
+        name: "to",
+        type: "Query",
+        schema: z.string(),
+      },
+      {
+        name: "wikiIdentifier",
+        type: "Query",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: WikiTrafficReport,
     errors: [
       {
         status: 400,
