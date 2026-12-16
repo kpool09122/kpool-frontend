@@ -3,6 +3,7 @@
 import { memo, useId, useMemo, useRef, useState, type PointerEvent } from "react";
 import { ChevronRightIcon } from "@radix-ui/react-icons";
 import type { AnalyzeReportDictionary } from "@/i18n/analyzeReports";
+import { analysisCardClassName } from "./analysisCardStyles";
 import { countryName, formatMetricValue } from "./reportPresentation";
 import { supportedMapCountry } from "./regionalProjection";
 import { createCountryFillScale } from "./countryColorPalette";
@@ -80,7 +81,7 @@ function CountryGlobeView({ metrics, t, locale, initialCountry = null, onCountry
   };
   const groups = Array.from(new Set(metrics.map((item) => item.group)));
   return (
-    <section aria-label={t.map} className="min-w-0 scroll-mt-24 space-y-3 rounded-2xl bg-surface-base">
+    <section aria-label={t.map} className="min-w-0 scroll-mt-24 space-y-3">
       <div
         className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]"
         onPointerLeave={() => setSelection((current) => current?.pinned ? current : null)}
@@ -238,7 +239,7 @@ function CountryGlobeView({ metrics, t, locale, initialCountry = null, onCountry
             id={`${id}-summary`}
             aria-label={t.countrySummary}
             data-testid={selection ? "country-detail" : "country-summary"}
-            className="min-w-0 rounded-xl border border-stroke-subtle bg-surface-base p-4"
+            className={`${analysisCardClassName} p-3`}
           >
             <div className="flex items-center justify-between gap-2">
               <h4 className="font-semibold" aria-live="polite">

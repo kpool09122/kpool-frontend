@@ -12,7 +12,13 @@ export type AnalyzeConditions = {
 };
 
 export const analyzeConditionKeys = ["from", "to", "translationSetIdentifier", "wikiName", "language"] as const;
-export const analyzeLocationKeys = ["country", "region", "view"] as const;
+const locationKeys = {
+  summary: ["country", "region", "view"],
+  details: ["detailCountry", "detailRegion", "detailView"],
+} as const;
+
+export const analyzeLocationKeys = [...locationKeys.summary, ...locationKeys.details] as const;
+export type AnalyzeReportView = keyof typeof locationKeys;
 
 export type AnalyzeLocation = {
   country?: string | null;
@@ -20,11 +26,12 @@ export type AnalyzeLocation = {
   domestic: boolean;
 };
 
-export function readAnalyzeLocation(query: string): AnalyzeLocation & { invalid: boolean } {
+export function readAnalyzeLocation(query: string, reportView: AnalyzeReportView = "summary"): AnalyzeLocation & { invalid: boolean } {
   const params = new URLSearchParams(query);
-  const code = params.get("country");
-  const region = params.get("region");
-  const view = params.get("view");
+  const [countryKey, regionKey, viewKey] = locationKeys[reportView];
+  const code = params.get(countryKey);
+  const region = params.get(regionKey);
+  const view = params.get(viewKey);
   const country = code === "unknown" ? null : code ?? undefined;
   if (typeof country === "string" && !(countryCodes as readonly string[]).includes(country)) {
     return { domestic: false, invalid: true };
@@ -41,13 +48,14 @@ export function readAnalyzeLocation(query: string): AnalyzeLocation & { invalid:
   return { country, region: region === "unknown" ? null : region ?? undefined, domestic, invalid: false };
 }
 
-export function analyzeLocationUrl(href: string, location: AnalyzeLocation): string {
+export function analyzeLocationUrl(href: string, location: AnalyzeLocation, reportView: AnalyzeReportView = "summary"): string {
   const url = new URL(href);
-  for (const key of analyzeLocationKeys) url.searchParams.delete(key);
-  if (location.country !== undefined) url.searchParams.set("country", location.country ?? "unknown");
+  const [countryKey, regionKey, viewKey] = locationKeys[reportView];
+  for (const key of locationKeys[reportView]) url.searchParams.delete(key);
+  if (location.country !== undefined) url.searchParams.set(countryKey, location.country ?? "unknown");
   if (location.domestic) {
-    url.searchParams.set("view", "regional");
-    if (location.region !== undefined) url.searchParams.set("region", location.region ?? "unknown");
+    url.searchParams.set(viewKey, "regional");
+    if (location.region !== undefined) url.searchParams.set(regionKey, location.region ?? "unknown");
   }
   return `${url.pathname}${url.search}${url.hash}`;
 }

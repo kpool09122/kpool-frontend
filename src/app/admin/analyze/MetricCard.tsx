@@ -1,4 +1,5 @@
 "use client";
+import { analysisCardClassName } from "./analysisCardStyles";
 import { CountryMetricChart, DailyMetricChart } from "./MetricCharts";
 import { memo, useId } from "react";
 import type { MetricReport } from "@/gateways/analyze/analyzeReports";
@@ -31,16 +32,16 @@ function MetricCardView({
   return (
     <section
       aria-labelledby={id}
-      className="min-w-0 space-y-3 rounded-xl border border-stroke-subtle bg-surface-base p-4"
+      className={`${analysisCardClassName} space-y-2 p-3`}
     >
-      <h4 id={id} className="text-lg font-semibold">
+      <h4 id={id} className="font-semibold">
         {name}
       </h4>
-      <dl className="flex flex-wrap gap-6">
+      <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
         <div>
           <dt>{totalLabel ?? (averageTime ? t.average : t.total)}</dt>
           <dd
-            className="break-all text-2xl font-semibold"
+            className="break-all text-xl font-semibold"
           >
             <span data-testid="metric-total">{format(report.total, report.denominator)}</span>
             <MetricChange comparison={report.comparison} t={t} locale={locale} />
@@ -49,28 +50,23 @@ function MetricCardView({
         {showSubmitters ? (
           <div>
             <dt>{t.submitters}</dt>
-            <dd className="text-xl">
+            <dd className="text-lg">
               <span data-testid="metric-submitters">{metricValue(report.actorCount, locale)}</span>
               <MetricChange comparison={report.comparison} actorCount t={t} locale={locale} />
             </dd>
           </div>
         ) : null}
       </dl>
-      <details>
-        <summary className="cursor-pointer text-sm text-text-muted">
-          {t.details}
-        </summary>
-        <div className="mt-4 space-y-4">
-          {country === undefined ? <div>
-            <h5 className="font-semibold">{t.countries}</h5>
-            <CountryMetricChart name={name} report={report} t={t} locale={locale} averageTime={averageTime} showSubmitters={showSubmitters} />
-          </div> : null}
-          <div>
-            <h5 className="font-semibold">{t.trend}</h5>
-            <DailyMetricChart name={name} report={report} t={t} locale={locale} averageTime={averageTime} showSubmitters={showSubmitters} />
-          </div>
+      <div className="space-y-3">
+        {country === undefined ? <div>
+          <h5 className="text-sm font-semibold">{t.topCountries}</h5>
+          <CountryMetricChart name={name} report={report} t={t} locale={locale} averageTime={averageTime} showSubmitters={showSubmitters} />
+        </div> : null}
+        <div>
+          <h5 className="text-sm font-semibold">{t.trend}</h5>
+          <DailyMetricChart name={name} report={report} t={t} locale={locale} averageTime={averageTime} showSubmitters={showSubmitters} />
         </div>
-      </details>
+      </div>
     </section>
   );
 }

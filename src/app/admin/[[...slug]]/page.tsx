@@ -30,7 +30,7 @@ const buildLoginReturnTo = (slug: string[] | undefined, searchParams: Record<str
   const path = slug?.length ? `/admin/${slug.join("/")}` : "/admin";
   if (slug?.join("/") !== "analyze") return path;
   const query = new URLSearchParams();
-  for (const key of [...analyzeConditionKeys, ...analyzeLocationKeys, "test"]) {
+  for (const key of [...analyzeConditionKeys, ...analyzeLocationKeys, "analyzeTab", "test"]) {
     const value = getSingleSearchParam(searchParams[key]);
     if (value) query.set(key, value);
   }

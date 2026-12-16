@@ -2,6 +2,7 @@
 import { memo, useMemo } from "react";
 import type { RegionalMetricReport } from "@/gateways/analyze/analyzeReports";
 import type { AnalyzeReportDictionary } from "@/i18n/analyzeReports";
+import { analysisCardClassName } from "./analysisCardStyles";
 import { BreakdownMetricChart, DailyMetricChart } from "./MetricCharts";
 import { regionName } from "./regionPresentation";
 import { regionBoundary } from "./regionalProjection";
@@ -61,14 +62,14 @@ function RegionalMetricCardView({
     <section
       aria-label={name}
       aria-busy={!report}
-      className="min-w-0 space-y-3 rounded-xl border border-stroke-subtle bg-surface-base p-4"
+      className={`${analysisCardClassName} space-y-2 p-3`}
     >
-      <h4 className="text-lg font-semibold">{name}</h4>
-      <dl className="flex flex-wrap gap-6">
+      <h4 className="font-semibold">{name}</h4>
+      <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
         <div>
           <dt>{totalLabel ?? (averageTime ? t.average : t.total)}</dt>
           <dd
-            className="break-all text-2xl font-semibold"
+            className="break-all text-xl font-semibold"
           >
             <span data-testid="metric-total">{format(report?.total, report?.denominator ?? null)}</span>
             <MetricChange comparison={report?.comparison} t={t} locale={locale} />
@@ -84,11 +85,10 @@ function RegionalMetricCardView({
           </div>
         ) : null}
       </dl>
-      <details>
-        <summary className="cursor-pointer text-sm">{t.details}</summary>
+      <div>
         {selectedRegion === undefined && report ? (
-          <div className="mt-3 space-y-3">
-            <h5 className="font-semibold">{t.regions}</h5>
+          <div className="space-y-1">
+            <h5 className="text-sm font-semibold">{t.regions}</h5>
             <BreakdownMetricChart
               name={name}
               rows={rows.map((row) => ({
@@ -107,7 +107,7 @@ function RegionalMetricCardView({
             />
           </div>
         ) : null}
-        <h5 className="mt-4 font-semibold">{t.trend}</h5>
+        <h5 className="mt-3 text-sm font-semibold">{t.trend}</h5>
         {report ? <DailyMetricChart
           name={name}
           report={report}
@@ -115,7 +115,7 @@ function RegionalMetricCardView({
           locale={locale}
           averageTime={averageTime}
           showSubmitters={showSubmitters}
-        /> : <div className="mt-4 h-[260px] animate-pulse rounded bg-surface-raised" aria-hidden="true" />}
+        /> : <div className="mt-2 h-52 animate-pulse rounded bg-surface-base" aria-hidden="true" />}
         <ul className="max-h-36 overflow-auto text-xs text-text-muted">
           {report?.days
             .filter((day) => day.availability !== "measured")
@@ -125,7 +125,7 @@ function RegionalMetricCardView({
               </li>
             ))}
         </ul>
-      </details>
+      </div>
     </section>
   );
 }

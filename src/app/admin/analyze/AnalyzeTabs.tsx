@@ -2,6 +2,11 @@
 import { useSearchParams } from "next/navigation";
 import { Tabs } from "radix-ui";
 import { useAdmin } from "../AdminProvider";
+import {
+  AdminSectionTabBar,
+  adminSectionTabClassName,
+  adminSectionTabListClassName,
+} from "../AdminSectionTabs";
 import { AnalyzeDashboard } from "./AnalyzeDashboard";
 import { AnalyzeTraffic } from "./AnalyzeTraffic";
 
@@ -15,15 +20,17 @@ export function AnalyzeTabs(props: {
       analyze: { report: t },
     },
   } = useAdmin();
-  const tab =
-    useSearchParams().get("analyzeTab") === "traffic" ? "traffic" : "summary";
+  const requestedTab = useSearchParams().get("analyzeTab");
+  const tab = requestedTab === "details" || requestedTab === "traffic" ? requestedTab : "summary";
+  const reportTab = tab === "details" ? "details" : "summary";
   return (
     <Tabs.Root
+      className="grid min-w-0 grid-cols-1 gap-5"
       value={tab}
       onValueChange={(value) => {
         const url = new URL(window.location.href);
-        if (value === "traffic") url.searchParams.set("analyzeTab", value);
-        else url.searchParams.delete("analyzeTab");
+        if (value === "summary") url.searchParams.delete("analyzeTab");
+        else url.searchParams.set("analyzeTab", value);
         window.history.replaceState(
           null,
           "",
@@ -31,23 +38,24 @@ export function AnalyzeTabs(props: {
         );
       }}
     >
-      <Tabs.List
-        aria-label={t.title}
-        className="mb-5 flex gap-2 border-b border-stroke-subtle"
-      >
-        {(["summary", "traffic"] as const).map((value) => (
-          <Tabs.Trigger
-            key={value}
-            value={value}
-            className="rounded-t-lg px-4 py-3 font-semibold focus-visible:outline-2 focus-visible:outline-brand-primary data-[state=active]:bg-brand-highlight/30 data-[state=active]:text-brand-primary"
-          >
-            {t[value]}
-          </Tabs.Trigger>
-        ))}
-      </Tabs.List>
-      <Tabs.Content value="summary">
-        <AnalyzeDashboard {...props} />
+      <AdminSectionTabBar>
+        <Tabs.List aria-label={t.title} className={adminSectionTabListClassName}>
+          {(["summary", "details", "traffic"] as const).map((value) => (
+            <Tabs.Trigger
+              key={value}
+              value={value}
+              className={`${adminSectionTabClassName(tab === value)} focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-primary`}
+            >
+              {t[value]}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+      </AdminSectionTabBar>
+      {/* Keep the report, its filters and its active requests mounted when changing report tabs. */}
+      <Tabs.Content value={reportTab}>
+        <AnalyzeDashboard {...props} view={reportTab} />
       </Tabs.Content>
+      <Tabs.Content value={reportTab === "summary" ? "details" : "summary"} />
       <Tabs.Content value="traffic">
         <AnalyzeTraffic scope={props.scope} version={props.version} />
       </Tabs.Content>

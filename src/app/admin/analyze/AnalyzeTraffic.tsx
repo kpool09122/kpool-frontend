@@ -2,10 +2,7 @@
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import {
-  getWikiTrafficReport,
-  type TrafficDirectionReport,
-} from "@/gateways/analyze/analyzeReports";
+import { getWikiTrafficReport } from "@/gateways/analyze/analyzeReports";
 import { useAdmin } from "../AdminProvider";
 import {
   defaultReportingPeriod,
@@ -13,8 +10,7 @@ import {
   validReportingPeriod,
 } from "./reportingPeriod";
 import { AnalyzeWikiSelect } from "./AnalyzeWikiSelect";
-
-type Labels = ReturnType<typeof useAdmin>["t"]["analyze"]["report"];
+import { TrafficOverview } from "./TrafficOverview";
 
 export function AnalyzeTraffic({
   scope,
@@ -100,7 +96,6 @@ export function AnalyzeTraffic({
       className="min-w-0 space-y-4"
       aria-busy={report.isFetching}
     >
-      <h2 className="text-xl font-semibold">{t.traffic}</h2>
       <form
         key={`${from}:${to}:${wikiIdentifier}:${wikiName}`}
         onSubmit={submit}
@@ -167,142 +162,7 @@ export function AnalyzeTraffic({
                 : t.httpError}
         </p>
       ) : null}
-      {data && !error ? (
-        <>
-          <p className="break-words font-semibold">
-            {data.wiki.displayName ?? data.wiki.wikiIdentifier} (
-            {data.wiki.language ?? t.unresolvedLanguage}) · {data.from} –{" "}
-            {data.to} (UTC)
-          </p>
-          <p className="text-sm text-text-muted">{t.trafficRounding}</p>
-          <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-            <TrafficDirection
-              report={data.inbound}
-              direction="inbound"
-              t={t}
-              locale={locale}
-            />
-            <TrafficDirection
-              report={data.outbound}
-              direction="outbound"
-              t={t}
-              locale={locale}
-            />
-          </div>
-        </>
-      ) : null}
-    </section>
-  );
-}
-
-function TrafficDirection({
-  report,
-  direction,
-  t,
-  locale,
-}: {
-  report: TrafficDirectionReport;
-  direction: "inbound" | "outbound";
-  t: Labels;
-  locale: string;
-}) {
-  const count = (value: string | null) =>
-    value === null
-      ? "—"
-      : /^\d+$/.test(value)
-        ? BigInt(value).toLocaleString(locale)
-        : value;
-  const percentage = (value: string | null) =>
-    value === null ? "—" : `${value}%`;
-  return (
-    <section
-      aria-label={t[direction]}
-      className="min-w-0 space-y-3 rounded-lg border border-stroke-subtle p-4"
-    >
-      <h3 className="text-lg font-semibold">{t[direction]}</h3>
-      <p>
-        {
-          t[
-            direction === "inbound"
-              ? "inboundDenominator"
-              : "outboundDenominator"
-          ]
-        }
-        : <strong>{count(report.denominator)}</strong>
-      </p>
-      <p className="text-sm">{t.trafficDenominator}</p>
-      {direction === "outbound" ? (
-        <p className="text-sm">{t.clickWarning}</p>
-      ) : null}
-      <p role="status">
-        {t[report.availability]}
-        {report.availability === "measured" && report.denominator === "0"
-          ? ` · ${t.noData}`
-          : ""}
-      </p>
-      {report.availability === "incomplete" ? <p>{t.partialTraffic}</p> : null}
-      <p className="break-words text-sm">
-        {t.quality}: {report.quality.join(", ") || "—"}
-      </p>
-      <p className="break-words text-sm">
-        {t.updatedAt}: {report.updatedAt ?? "—"}
-      </p>
-      <p className="text-right text-sm text-text-muted">{t.trafficValues}</p>
-      <div className="space-y-2">
-        {report.categories.map((category) => (
-          <div
-            key={category.category}
-            className="min-w-0 rounded border border-stroke-subtle p-2"
-          >
-            <p className="flex flex-wrap justify-between gap-2">
-              <span>{t.trafficCategories[category.category]}</span>
-              <span>
-                {count(category.count)} · {percentage(category.percentage)}
-              </span>
-            </p>
-            {category.breakdown.length ? (
-              <details className="mt-2">
-                <summary className="cursor-pointer rounded focus-visible:outline-2">
-                  {t.details}: {t.trafficCategories[category.category]}
-                </summary>
-                <p className="my-2 text-xs">{t.trafficDenominator}</p>
-                <ul className="space-y-2 text-sm">
-                  {category.breakdown.map((detail) => (
-                    <li
-                      key={detail.counterpart}
-                      className="flex min-w-0 flex-wrap justify-between gap-2 border-t border-stroke-subtle pt-2"
-                    >
-                      <span className="min-w-0 break-all">
-                        {detail.wiki
-                          ? `${detail.wiki.displayName ?? detail.wiki.wikiIdentifier} (${detail.wiki.language ?? t.unresolvedLanguage})`
-                          : (detail.domain ??
-                            (detail.counterpart || t.unresolvedCounterpart))}
-                      </span>
-                      <span>
-                        {count(detail.count)} · {percentage(detail.percentage)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            ) : null}
-          </div>
-        ))}
-      </div>
-      <details>
-        <summary className="cursor-pointer">
-          {t.day} · {t.availability}
-        </summary>
-        <ul className="space-y-2 pt-2 text-sm">
-          {report.days.map((day) => (
-            <li key={day.day} className="break-words">
-              {day.day}: {t[day.availability]} · {count(day.denominator)} ·{" "}
-              {t.quality}: {day.quality.join(", ") || "—"} · {t.updatedAt}:{" "}
-              {day.updatedAt ?? "—"}
-            </li>
-          ))}
-        </ul>
-      </details>
+      {data && !error ? <TrafficOverview report={data} t={t} locale={locale} /> : null}
     </section>
   );
 }

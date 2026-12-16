@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeftIcon } from "@radix-ui/react-icons";
 import type { RegionalMetricReport } from "@/gateways/analyze/analyzeReports";
 import type { AnalyzeReportDictionary } from "@/i18n/analyzeReports";
+import { analysisCardClassName } from "./analysisCardStyles";
 import { createCountryColorScale, overallMetricKey } from "./countryColorScale";
 import { createCountryFillScale } from "./countryColorPalette";
 import { countryName, formatMetricValue } from "./reportPresentation";
@@ -121,7 +122,7 @@ export function DomesticMap({
             viewBox="0 0 700 460"
             role="group"
             aria-label={t.domesticMap}
-            className="block max-h-[65dvh] w-full rounded-xl bg-surface-raised"
+            className="block max-h-[65dvh] w-full rounded-xl"
             onKeyDown={(event) => {
               if (event.key === "Escape") onSelect(undefined);
             }}
@@ -213,7 +214,7 @@ export function DomesticMap({
           </select>
           <section
             aria-label={t.regionSummary}
-            className="rounded border border-stroke-subtle p-3"
+            className={`${analysisCardClassName} p-3`}
           >
             <h4 aria-live="polite" className="font-semibold">
               {region === undefined

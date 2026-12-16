@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { dictionaries } from "@/i18n/dictionaries";
@@ -106,7 +107,7 @@ afterEach(() => {
 });
 it("starts on summary and shares its applied period with the single-Wiki traffic tab", async () => {
   show();
-  await screen.findByRole("region", { name: "閲覧回数" });
+  await screen.findByRole("region", { name: "国別の地球儀" });
   fireEvent.change(screen.getByLabelText("開始日"), {
     target: { value: "2020-01-01" },
   });
@@ -150,7 +151,9 @@ it("selects a language-specific Wiki, not a translation set, and displays API pe
   expect(inbound).toHaveTextContent("33.3%");
   expect(inbound).toHaveTextContent("Other Wiki (ko)");
   expect(inbound).toHaveTextContent("example.org");
-  expect(inbound).toHaveTextContent("親分類比ではありません");
+  const flow = screen.getByRole("region", { name: "トラフィックの流れ" });
+  expect(within(flow).getByText(/帯の太さ/)).toHaveTextContent("親分類比ではありません");
+  expect(within(flow).queryByText("日付（UTC） · 計測状態")).not.toBeInTheDocument();
   expect(screen.getByRole("region", { name: "遷移先" })).toHaveTextContent(
     "100.0%",
   );
@@ -195,12 +198,9 @@ it.each(["measured", "not_collected", "incomplete"] as const)(
     const inbound = await screen.findByRole("region", {
       name: "流入元",
     });
-    expect(inbound).toHaveTextContent(
-      dictionaries.ja.admin.analyze.report[availability],
-    );
+    const t = dictionaries.ja.admin.analyze.report;
+    expect(inbound).toHaveTextContent(availability === "measured" ? t.noData : t[availability]);
     expect(inbound).not.toHaveTextContent(/ · \d+(\.\d+)?%/);
-    if (availability === "measured")
-      expect(inbound).toHaveTextContent("データなし");
     if (availability === "incomplete")
       expect(inbound).toHaveTextContent("sampled");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -266,7 +266,7 @@ it("rejects invalid URL filters and overlong periods without fetching", async ()
 });
 
 it.each(["ja", "en", "ko"] as const)(
-  "renders all traffic labels in %s without missing categories",
+  "renders only nonzero traffic categories in %s",
   async (locale) => {
     mocks.locale = locale;
     mocks.fetch.mockResolvedValue(Response.json(trafficReport));
@@ -275,9 +275,17 @@ it.each(["ja", "en", "ko"] as const)(
     const inbound = await screen.findByRole("region", {
       name: t.inbound,
     });
-    for (const label of Object.values(t.trafficCategories))
-      expect(inbound).toHaveTextContent(label);
-    expect(inbound).toHaveTextContent(t.trafficDenominator);
+    const categories = within(inbound).getByRole("list", { name: t.trafficValues });
+    for (const category of trafficReport.inbound.categories) {
+      const label = t.trafficCategories[category.category];
+      if (category.count === "0") {
+        expect(categories).not.toHaveTextContent(label);
+      } else {
+        expect(categories).toHaveTextContent(label);
+      }
+    }
+    const flow = screen.getByRole("region", { name: t.trafficFlow });
+    expect(within(flow).getByText(`${t.trafficFlowScale} ${t.trafficDenominator} ${t.trafficRounding}`)).toBeVisible();
   },
 );
 it("cancels old Wiki results when the selected Wiki changes", async () => {
@@ -379,6 +387,6 @@ it("labels count/percentage and preserves authoritative decimal strings without 
   mocks.fetch.mockResolvedValue(Response.json({ ...trafficReport, inbound }));
   openTraffic();
   const region = await screen.findByRole("region", { name: "流入元" });
-  expect(region).toHaveTextContent("件数 · 割合");
+  expect(within(region).getByRole("list", { name: "件数 · 割合" })).toBeInTheDocument();
   expect(region).toHaveTextContent("9,007,199,254,740,993 · 99.9%");
 });

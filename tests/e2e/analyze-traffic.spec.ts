@@ -92,6 +92,40 @@ async function setup(page: Page) {
   );
 }
 
+const trafficDays = ["2020-01-01", "2020-01-02", "2020-01-03"] as const;
+
+function reportForDays(to: string) {
+  const days = trafficDays.filter((day) => day <= to);
+  const series = (direction: "inbound" | "outbound", dailyCounts: number[]) => {
+    const source = trafficReport[direction];
+    const counts = dailyCounts.slice(0, days.length);
+    const scale = counts.reduce((sum, count) => sum + count, 0);
+    return {
+      ...source,
+      denominator: String(Number(source.denominator) * scale),
+      categories: source.categories.map((category) => ({
+        ...category,
+        count: String(Number(category.count) * scale),
+        breakdown: category.breakdown.map((detail) => ({
+          ...detail,
+          count: String(Number(detail.count) * scale),
+        })),
+      })),
+      days: days.map((day, index) => ({
+        ...source.days[0],
+        day,
+        denominator: String(Number(source.denominator) * counts[index]),
+      })),
+    };
+  };
+  return {
+    ...trafficReport,
+    to,
+    inbound: series("inbound", [28, 19, 34]),
+    outbound: series("outbound", [21, 28, 24]),
+  };
+}
+
 for (const mobile of [false, true])
   test(`Wiki traffic keyboard, period and summary regression ${mobile ? "mobile" : "desktop"}`, async ({
     page,
@@ -137,14 +171,15 @@ for (const mobile of [false, true])
     let state: "normal" | "zero" | "not_collected" | "incomplete" | "denied" =
       "normal";
     await page.route("**/api/analyze/wiki/traffic?*", (route) => {
-      queries.push(new URL(route.request().url()));
+      const url = new URL(route.request().url());
+      queries.push(url);
       return route.fulfill({
         status: state === "denied" ? 403 : 200,
         json:
           state === "denied"
             ? {}
             : state === "normal"
-              ? trafficReport
+              ? reportForDays(url.searchParams.get("to") ?? trafficReport.to)
               : trafficWithState(
                   state === "zero" ? "measured" : state,
                   state === "zero",
@@ -153,15 +188,24 @@ for (const mobile of [false, true])
     });
     await page.goto("/admin/analyze");
     await expect(
-      page.getByRole("region", { name: "閲覧回数", exact: true }),
+      page.getByRole("region", { name: "国別の地球儀", exact: true }),
     ).toBeVisible();
     await page.getByLabel("開始日", { exact: true }).fill("2020-01-01");
-    await page.getByLabel("終了日", { exact: true }).fill("2020-01-01");
+    await page.getByLabel("終了日", { exact: true }).fill("2020-01-03");
     await page.getByRole("button", { name: "分析を取得", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "分析を取得", exact: true }),
     ).toBeEnabled();
     await page.getByRole("tab", { name: "サマリー", exact: true }).focus();
+    await expect(page.getByRole("heading", { name: "分析レポート", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "閲覧回数: 日別推移" })).toHaveCount(0);
+    await page.keyboard.press("ArrowRight");
+    const detailsTab = page.getByRole("tab", { name: "詳細", exact: true });
+    await expect(detailsTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("heading", { name: "分析レポート", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "閲覧回数: 日別推移" })).toBeVisible();
+    await expect(page.getByRole("tabpanel", { name: "詳細", exact: true }).locator("details")).toHaveCount(0);
+    await expect(page.getByLabel("終了日", { exact: true })).toHaveValue("2020-01-03");
     await page.keyboard.press("ArrowRight");
     const traffic = page.getByRole("region", {
       name: "流入・遷移",
@@ -194,12 +238,20 @@ for (const mobile of [false, true])
       name: "遷移先",
       exact: true,
     });
+    const trend = traffic.getByRole("region", { name: "閲覧数の日別推移", exact: true });
+    await expect(trend.locator("path.recharts-line-curve")).toHaveCount(1);
+    await expect(inbound.getByText("閲覧数", { exact: true })).toBeVisible();
+    await expect(outbound.getByText("遷移先へのクリック数", { exact: true })).toBeVisible();
+    await expect(traffic.getByText(/計測した|計測済み/)).toHaveCount(0);
     await expect(inbound).toBeVisible();
+    await expect(inbound.getByText("0件の分類", { exact: true })).toHaveCount(0);
+    await expect(inbound.getByText("検索 · Bing", { exact: true })).toHaveCount(0);
     await expect(inbound).toContainText("33.3%");
     await expect(outbound).toContainText("100.0%");
-    await expect(outbound).toContainText(
-      "ページ表示成功や離脱率を意味しません",
-    );
+    const flow = traffic.getByRole("region", { name: "トラフィックの流れ", exact: true });
+    await expect(flow.getByText(/帯の太さは/)).toContainText("丸めにより合計が100%にならない");
+    await expect(flow.getByText(/ページ表示成功や離脱率を意味しません/)).toBeVisible();
+    await expect(flow.locator("summary").filter({ hasText: "日付（UTC） · 計測状態" })).toHaveCount(0);
     const wikiDetails = inbound
       .locator("summary")
       .filter({ hasText: "詳細: 他Wiki" });
@@ -215,11 +267,21 @@ for (const mobile of [false, true])
     await expect(
       inbound.getByText("example.org", { exact: true }),
     ).toBeVisible();
+    const inboundBands = inbound.locator("path[stroke-width]");
+    const outboundBands = outbound.locator("path[stroke-width]");
+    await expect(inboundBands).toHaveCount(3);
+    await expect(outboundBands).toHaveCount(1);
+    await expect(outbound.locator("linearGradient")).toHaveAttribute("gradientUnits", "userSpaceOnUse");
+    const inboundWidth = Number(await inboundBands.first().getAttribute("stroke-width"));
+    const outboundWidth = Number(await outboundBands.first().getAttribute("stroke-width"));
+    expect(inboundWidth / outboundWidth).toBeCloseTo(0.333, 3);
+
     const inBox = (await inbound.boundingBox())!;
+    const wiki = traffic.getByRole("heading", { name: "TWICE", exact: true });
+    const wikiBox = (await wiki.boundingBox())!;
     const outBox = (await outbound.boundingBox())!;
-    expect(
-      mobile ? outBox.y > inBox.y + inBox.height : outBox.x > inBox.x,
-    ).toBe(true);
+    expect(inBox.x + inBox.width).toBeLessThan(wikiBox.x);
+    expect(wikiBox.x + wikiBox.width).toBeLessThan(outBox.x);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -258,7 +320,9 @@ for (const mobile of [false, true])
       if (next === "denied") {
         await expect(traffic.getByRole("alert")).toContainText("権限");
         await expect(inbound).toHaveCount(0);
-      } else
+      } else {
+        await expect(inboundBands).toHaveCount(0);
+        await expect(outboundBands).toHaveCount(0);
         await expect(inbound).toContainText(
           next === "zero"
             ? "データなし"
@@ -266,10 +330,11 @@ for (const mobile of [false, true])
               ? "未取得"
               : "不完全",
         );
+      }
     }
     await page.getByRole("tab", { name: "サマリー", exact: true }).click();
     await expect(
-      page.getByRole("region", { name: "閲覧回数", exact: true }),
+      page.getByRole("region", { name: "国別の地球儀", exact: true }),
     ).toBeVisible();
     await expect(page.getByLabel("終了日", { exact: true })).toHaveValue(
       "2020-01-02",

@@ -7,6 +7,7 @@ import { DomesticMap, type RegionalMapMetric } from "./DomesticMap";
 import { RegionalMetricCard } from "./RegionalMetricCard";
 import { isSelectableRegion } from "./regionalSelection";
 import { regionBoundary } from "./regionalProjection";
+import type { AnalyzeReportView } from "./analyzeConditions";
 import type {
   AppRegionalReport,
   WikiRegionalReport,
@@ -53,6 +54,7 @@ export function DomesticAnalysis({
   scope,
   version,
   revision,
+  view,
   onBack,
   locale,
   t,
@@ -65,6 +67,7 @@ export function DomesticAnalysis({
   scope: string;
   version: number;
   revision: number;
+  view: AnalyzeReportView;
   onBack: () => void;
   locale: string;
   t: AnalyzeReportDictionary;
@@ -142,7 +145,7 @@ export function DomesticAnalysis({
         </>
       ) : (
         <>
-          <DomesticMap
+          {view === "summary" ? <DomesticMap
             country={country}
             region={region}
             level={level}
@@ -153,7 +156,7 @@ export function DomesticAnalysis({
             onBack={onBack}
             t={t}
             locale={locale}
-          />
+          /> : null}
           {errors.length ? (
             <AccountStatusMessage variant="error">
               {errors.some(
@@ -163,7 +166,7 @@ export function DomesticAnalysis({
                 : t.httpError}
             </AccountStatusMessage>
           ) : null}
-          {[t.app, t.wiki].map((group) => (
+          {view === "details" ? [t.app, t.wiki].map((group) => (
             <section
               key={group}
               aria-label={group}
@@ -173,7 +176,7 @@ export function DomesticAnalysis({
               className="min-w-0 space-y-3"
             >
               <h3 className="text-xl font-semibold">{group}</h3>
-              <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+              <div className="grid min-w-0 gap-3 xl:grid-cols-2">
                 {selectedMetrics
                   .filter((metric) => metric.group === group)
                   .map((metric) => (
@@ -198,7 +201,7 @@ export function DomesticAnalysis({
                   ))}
               </div>
             </section>
-          ))}
+          )) : null}
         </>
       )}
     </div>

@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useSyncExternalStore } from "react";
 import { dictionaries } from "@/i18n/dictionaries";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import {
@@ -16,6 +17,16 @@ import {
   wikiReport,
 } from "../../../../tests/fixtures/analyzeReports";
 import { AnalyzeClient } from "./AnalyzeClient";
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(useSyncExternalStore(
+    (notify) => {
+      window.addEventListener("popstate", notify);
+      return () => window.removeEventListener("popstate", notify);
+    },
+    () => window.location.search,
+    () => "",
+  )),
+}));
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   refresh: vi.fn(),
@@ -60,6 +71,7 @@ const principal = {
   ],
 };
 beforeEach(() => {
+  window.history.replaceState(null, "", "/admin/analyze?analyzeTab=details");
   mocks.fetch.mockReset();
   useAuthStore.setState({
     status: "authenticated",
@@ -67,7 +79,10 @@ beforeEach(() => {
     sessionVersion: 0,
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
 it("cancels in-flight reports on Account switch and ignores their late results", async () => {
   let finish: (response: Response) => void = () => {};
   let oldSignal: AbortSignal | undefined;
@@ -143,6 +158,7 @@ it("shows stored metrics without inferring an import failure from timestamps", a
 });
 
 it("starts and resets the globe facing the visitor country", async () => {
+  window.history.replaceState(null, "", "/admin/analyze");
   mocks.fetch.mockImplementation(async (url: string) => Response.json(
     url.includes("/principal/me") ? principal : url.includes("/app/") ? appReport : wikiReport,
   ));

@@ -6,6 +6,7 @@ import { AccountStatusMessage } from "@/components/Account";
 import { getAnalyzeReport } from "@/gateways/analyze/analyzeReports";
 import { useAdmin } from "../AdminProvider";
 import { latestReportingDay } from "./reportingPeriod";
+import { AnalyzeDetailLocation } from "./AnalyzeDetailLocation";
 import { AnalyzeWikiSelect } from "./AnalyzeWikiSelect";
 import { CountryGlobe } from "./CountryGlobe";
 import type { CountryGlobeMetric } from "./countryColorScale";
@@ -17,6 +18,7 @@ import {
   analyzeLocationUrl,
   readAnalyzeLocation,
   type AnalyzeLocation,
+  type AnalyzeReportView,
   defaultAnalyzeConditions,
   readAnalyzeConditions,
   analyzeConditionsError,
@@ -27,10 +29,12 @@ export function AnalyzeDashboard({
   scope,
   version,
   initialCountry = null,
+  view,
 }: {
   scope: string;
   version: number;
   initialCountry?: string | null;
+  view: AnalyzeReportView;
 }) {
   const {
     locale,
@@ -45,7 +49,12 @@ export function AnalyzeDashboard({
   const formConditions = applied.requestedConditions;
   const [invalid, setInvalid] = useState<"period" | "filters" | null>(null);
   const conditionsError = invalid ?? applied.error;
-  const location = useMemo(() => readAnalyzeLocation(query), [query]);
+  const summaryLocation = useMemo(() => readAnalyzeLocation(query), [query]);
+  const location = useMemo(
+    () => view === "summary" ? summaryLocation : readAnalyzeLocation(query, "details"),
+    [query, summaryLocation, view],
+  );
+  const details = view === "details";
   const domesticCountry = location.domestic && typeof location.country === "string" ? location.country : undefined;
   const restoreGlobeFocusRequested = useRef(false);
   const restoreGlobeFocus = useCallback((element: HTMLDivElement | null) => {
@@ -56,7 +65,8 @@ export function AnalyzeDashboard({
   }, [domesticCountry]);
   const [regionalRevision, setRegionalRevision] = useState(0);
   const selectedCountry = location.country;
-  const globeSelection = useMemo(() => ({ country: selectedCountry }), [selectedCountry]);
+  const globeSelection = useMemo(() => ({ country: summaryLocation.country }), [summaryLocation.country]);
+  const reportCountry = details && !domesticCountry ? selectedCountry : undefined;
   const period = useMemo(() => ({
     from: conditions.from,
     to: conditions.to,
@@ -85,16 +95,16 @@ export function AnalyzeDashboard({
     queryKey: ["admin", "analyze", "wiki", scope, version, wikiQuery],
     queryFn: ({ signal }) => getAnalyzeReport("wiki", wikiQuery, signal),
   });
-  const countryWiki = useCountryReport({ kind: "wiki", query: wikiQuery, scope, version, country: selectedCountry, globalResult: wiki.data });
-  const countryApp = useCountryReport({ kind: "app", query: appQuery, scope, version, country: selectedCountry, globalResult: app.data });
-  const detailApp = selectedCountry === undefined ? app.data : countryApp.data?.result;
-  const detailWiki = selectedCountry === undefined ? wiki.data : countryWiki.data?.result;
-  const appCountry = selectedCountry === undefined ? undefined : countryApp.data?.country;
-  const wikiCountry = selectedCountry === undefined ? undefined : countryWiki.data?.country;
+  const countryWiki = useCountryReport({ kind: "wiki", query: wikiQuery, scope, version, country: reportCountry, globalResult: wiki.data });
+  const countryApp = useCountryReport({ kind: "app", query: appQuery, scope, version, country: reportCountry, globalResult: app.data });
+  const detailApp = reportCountry === undefined ? app.data : countryApp.data?.result;
+  const detailWiki = reportCountry === undefined ? wiki.data : countryWiki.data?.result;
+  const appCountry = reportCountry === undefined ? undefined : countryApp.data?.country;
+  const wikiCountry = reportCountry === undefined ? undefined : countryWiki.data?.country;
   const updateLocation = useCallback((next: AnalyzeLocation) => {
     const conditionsUrl = new URL(analyzeConditionsUrl(window.location.href, conditions), window.location.origin);
-    window.history.replaceState(null, "", analyzeLocationUrl(conditionsUrl.href, next));
-  }, [conditions]);
+    window.history.replaceState(null, "", analyzeLocationUrl(conditionsUrl.href, next, view));
+  }, [conditions, view]);
   const selectCountry = useCallback((country: string | null | undefined) => {
     updateLocation({ country, domestic: false });
   }, [updateLocation]);
@@ -129,7 +139,7 @@ export function AnalyzeDashboard({
     if (domesticCountry) { setRegionalRevision(revision => revision + 1); return; }
     void app.refetch();
     void wiki.refetch();
-    if (selectedCountry !== undefined) {
+    if (reportCountry !== undefined) {
       void countryWiki.refetch();
       void countryApp.refetch();
     }
@@ -150,14 +160,13 @@ export function AnalyzeDashboard({
     // Native history updates the query without navigating or fetching Server Components.
     const url = analyzeConditionsUrl(window.location.href, next);
     const sameConditions = JSON.stringify(next) === JSON.stringify(conditions);
-    window.history.replaceState(null, "", sameConditions ? url : analyzeLocationUrl(new URL(url, window.location.origin).href, { domestic: false }));
+    window.history.replaceState(null, "", sameConditions ? url : analyzeLocationUrl(new URL(url, window.location.origin).href, { domestic: false }, view));
     if (sameConditions) refresh();
   };
   const inputClass =
     "mt-1 h-9 w-full min-w-0 rounded border border-stroke-subtle bg-surface-base px-2 py-1.5 text-sm";
   return (
     <section aria-label={t.title} className="min-w-0 space-y-5">
-      <h2 className="text-xl font-semibold">{t.title}</h2>
       <form
         key={JSON.stringify(formConditions)}
         onSubmit={submit}
@@ -207,24 +216,32 @@ export function AnalyzeDashboard({
           {t.apply}
         </button>
       </form>
+      {details ? <AnalyzeDetailLocation location={location} onChange={updateLocation} locale={locale} t={t} /> : null}
       {location.invalid ? <AccountStatusMessage variant="error">{t.invalidRequest}</AccountStatusMessage> : null}
       {conditionsError ? <AccountStatusMessage variant="error">{conditionsError === "period" ? t.invalid : t.invalidRequest}</AccountStatusMessage> : null}
       {forbidden || unauthorized ? (
         <AccountStatusMessage variant="error">{unauthorized ? t.unauthorized : t.forbidden}</AccountStatusMessage>
       ) : (
         <>
+          {!details && !domesticCountry && [app.data, wiki.data].some((result) => result?.status === "error") ? (
+            <AccountStatusMessage variant="error">
+              {[app.data, wiki.data].some((result) => result?.status === "error" && [400, 422].includes(result.httpStatus))
+                ? t.invalidRequest
+                : t.httpError}
+            </AccountStatusMessage>
+          ) : null}
           {mapMetrics.length ? (
-            <div ref={restoreGlobeFocus} hidden={!!domesticCountry}>
-            <CountryGlobe
-              key={`${appQuery}:${wikiQuery}`}
-              metrics={mapMetrics}
-              initialCountry={typeof selectedCountry === "string" ? selectedCountry : initialCountry}
-              countrySelection={globeSelection}
-              onCountryChange={selectCountry}
-              onDomesticView={(country) => updateLocation({ country, domestic: true })}
-              t={t}
-              locale={locale}
-            />
+            <div ref={restoreGlobeFocus} hidden={details || !!domesticCountry}>
+              <CountryGlobe
+                key={`${appQuery}:${wikiQuery}`}
+                metrics={mapMetrics}
+                initialCountry={typeof summaryLocation.country === "string" ? summaryLocation.country : initialCountry}
+                countrySelection={globeSelection}
+                onCountryChange={selectCountry}
+                onDomesticView={(country) => updateLocation({ country, domestic: true })}
+                t={t}
+                locale={locale}
+              />
             </div>
           ) : null}
           {domesticCountry ? (
@@ -238,6 +255,7 @@ export function AnalyzeDashboard({
               scope={scope}
               version={version}
               revision={regionalRevision}
+              view={view}
               onBack={() => {
                 restoreGlobeFocusRequested.current = true;
                 updateLocation({ country: domesticCountry, domestic: false });
@@ -246,71 +264,73 @@ export function AnalyzeDashboard({
               t={t}
             />
           ) : null}
-          <div hidden={!!domesticCountry} className="space-y-5">
-          <section aria-label={t.app} aria-busy={selectedCountry !== undefined && countryApp.isFetching} className="min-w-0 space-y-3">
-            <h3 className="text-xl font-semibold">
-              {t.app}
-            </h3>
-            {detailApp?.status === "error" ? (
-              <AccountStatusMessage variant="error">
-                {[400, 422].includes(detailApp.httpStatus) ? t.invalidRequest : t.httpError}
-              </AccountStatusMessage>
-            ) : null}
-            {appDetailReport ? (
-              <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-                {(["applicationUsers", "registeredUsers"] as const).map(
-                  (key) => (
-                    <MetricCard
-                      key={`${appQuery}:${key}`}
-                      name={t[key]}
-                      report={appDetailReport[key]}
-                      country={appCountry}
-                      totalLabel={
-                        key === "registeredUsers" ? t.registeredUsers : t.total
-                      }
-                      t={t}
-                      locale={locale}
-                    />
-                  ),
-                )}
-              </div>
-            ) : null}
-          </section>
-          <section aria-label={t.wiki} aria-busy={selectedCountry !== undefined && countryWiki.isFetching} className="min-w-0 space-y-3">
-            <h3 className="text-xl font-semibold">
-              {t.wiki}
-            </h3>
-            {detailWiki?.status === "error" ? (
-              <AccountStatusMessage variant="error">
-                {[400, 422].includes(detailWiki.httpStatus) ? t.invalidRequest : t.httpError}
-              </AccountStatusMessage>
-            ) : null}
-            {wikiDetailReport ? (
-              <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-                {(
-                  [
-                    "views",
-                    "viewers",
-                    "engagementTime",
-                    "submissions",
-                    "publications",
-                  ] as const
-                ).map((key) => (
-                  <MetricCard
-                    key={`${wikiQuery}:${key}`}
-                    name={t[key]}
-                    report={wikiDetailReport[key]}
-                    country={wikiCountry}
-                    t={t}
-                    locale={locale}
-                    averageTime={key === "engagementTime"}
-                    showSubmitters={key === "submissions"}
-                  />
-                ))}
-              </div>
-            ) : null}
-          </section>
-          </div>
+          {details && !domesticCountry ? (
+            <div className="space-y-4">
+              <section aria-label={t.app} aria-busy={reportCountry !== undefined && countryApp.isFetching} className="min-w-0 space-y-3">
+                <h3 className="text-xl font-semibold">
+                  {t.app}
+                </h3>
+                {detailApp?.status === "error" ? (
+                  <AccountStatusMessage variant="error">
+                    {[400, 422].includes(detailApp.httpStatus) ? t.invalidRequest : t.httpError}
+                  </AccountStatusMessage>
+                ) : null}
+                {appDetailReport ? (
+                  <div className="grid min-w-0 gap-3 xl:grid-cols-2">
+                    {(["applicationUsers", "registeredUsers"] as const).map(
+                      (key) => (
+                        <MetricCard
+                          key={`${appQuery}:${key}`}
+                          name={t[key]}
+                          report={appDetailReport[key]}
+                          country={appCountry}
+                          totalLabel={
+                            key === "registeredUsers" ? t.registeredUsers : t.total
+                          }
+                          t={t}
+                          locale={locale}
+                        />
+                      ),
+                    )}
+                  </div>
+                ) : null}
+              </section>
+              <section aria-label={t.wiki} aria-busy={reportCountry !== undefined && countryWiki.isFetching} className="min-w-0 space-y-3">
+                <h3 className="text-xl font-semibold">
+                  {t.wiki}
+                </h3>
+                {detailWiki?.status === "error" ? (
+                  <AccountStatusMessage variant="error">
+                    {[400, 422].includes(detailWiki.httpStatus) ? t.invalidRequest : t.httpError}
+                  </AccountStatusMessage>
+                ) : null}
+                {wikiDetailReport ? (
+                  <div className="grid min-w-0 gap-3 xl:grid-cols-2">
+                    {(
+                      [
+                        "views",
+                        "viewers",
+                        "engagementTime",
+                        "submissions",
+                        "publications",
+                      ] as const
+                    ).map((key) => (
+                      <MetricCard
+                        key={`${wikiQuery}:${key}`}
+                        name={t[key]}
+                        report={wikiDetailReport[key]}
+                        country={wikiCountry}
+                        t={t}
+                        locale={locale}
+                        averageTime={key === "engagementTime"}
+                        showSubmitters={key === "submissions"}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+              </section>
+            </div>
+          ) : null}
         </>
       )}
     </section>
