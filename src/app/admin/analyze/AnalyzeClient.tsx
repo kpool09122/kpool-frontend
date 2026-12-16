@@ -9,7 +9,7 @@ import {
 } from "@/gateways/analyze/analyzePrincipal";
 import { useAdmin } from "../AdminProvider";
 import { getAdminAccountScope } from "../accountScope";
-import { AnalyzeDashboard } from "./AnalyzeDashboard";
+import { AnalyzeTabs } from "./AnalyzeTabs";
 
 const statusErrorClassName =
   "rounded-lg border border-status-danger bg-status-danger/10 p-3 text-sm font-semibold text-status-danger";
@@ -165,7 +165,7 @@ function AnalyzeWorkspace({
       !forbidden &&
       !error &&
       !busy ? (
-        <AnalyzeDashboard scope={scope} version={version} initialCountry={initialCountry} />
+        <AnalyzeTabs scope={scope} version={version} initialCountry={initialCountry} />
       ) : null}
     </section>
   );

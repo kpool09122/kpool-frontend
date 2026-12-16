@@ -46,12 +46,19 @@ vi.mock("../AdminProvider", () => ({
 vi.mock("@/gateways/support/browserApiFetch", () => ({
   browserApiFetch: (...args: unknown[]) => mocks.fetch(...args),
 }));
-const show = () =>
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <AnalyzeDashboard scope="account-a" version={1} />
-    </QueryClientProvider>,
+const show = (initialView: "summary" | "details" = "details") => {
+  const client = new QueryClient();
+  const dashboard = (view: typeof initialView) => (
+    <QueryClientProvider client={client}>
+      <AnalyzeDashboard scope="account-a" version={1} view={view} />
+    </QueryClientProvider>
   );
+  const rendered = render(dashboard(initialView));
+  return (view: typeof initialView) => rendered.rerender(dashboard(view));
+};
+const countrySelect = () => screen.getByRole("combobox", { name: "国" });
+const regionSelect = () => screen.getByRole("combobox", { name: "地域" });
+const regionalSummary = () => screen.getByRole("region", { name: "地域別サマリー" });
 beforeEach(() => {
   replaceState(null, "", "/admin/analyze");
   // Next's native-history integration notifies useSearchParams without navigation.
@@ -156,8 +163,8 @@ describe("Analyze report dashboard", () => {
         },
       });
     });
-    show();
-    await screen.findByRole("region", { name: "閲覧回数" });
+    const switchView = show("summary");
+    await screen.findByRole("region", { name: "国別の地球儀" });
     const globe = screen.getByRole("region", { name: "国別の地球儀" });
     fireEvent.change(within(globe).getByRole("combobox", { name: "色分けする指標" }), { target: { value: "views" } });
     const taiwan = within(globe).getByRole("button", { name: "台湾 (TW): 5" });
@@ -165,16 +172,20 @@ describe("Analyze report dashboard", () => {
     expect(taiwan).not.toHaveAttribute("fill", "#cbd5e1");
     expect(taiwan.getAttribute("fill")).not.toBe(china.getAttribute("fill"));
     fireEvent.click(taiwan);
+    expect(within(globe).getByRole("heading", { name: "台湾 (TW)" })).toBeInTheDocument();
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    switchView("details");
+    expect(countrySelect()).toHaveValue("");
+    fireEvent.change(countrySelect(), { target: { value: "TW" } });
     await waitFor(() => expect(within(screen.getByRole("region", { name: "閲覧回数" })).getByTestId("metric-total")).toHaveTextContent(/^5$/));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     const selectedRequests = mocks.fetch.mock.calls.map(([url]) => new URL(String(url), "http://localhost")).filter((url) => url.searchParams.has("country"));
     expect(selectedRequests.map((url) => url.searchParams.get("country"))).toEqual(["TW", "TW"]);
-    expect(within(globe).getByRole("heading", { name: "台湾 (TW)" })).toBeInTheDocument();
   });
   it("shows one globe with all country metrics on hover, focus and touch", async () => {
-    show();
+    show("summary");
     const map = await screen.findByRole("region", { name: "国別の地球儀" });
-    await screen.findByRole("region", { name: "閲覧回数" });
+    await screen.findByRole("region", { name: "国別の地球儀" });
     expect(screen.getAllByRole("group", { name: "国別の地球儀" })).toHaveLength(1);
     const paths = within(map).getAllByRole("button").filter((element) => element.tagName.toLowerCase() === "path");
     expect(paths.length).toBeGreaterThan(30);
@@ -198,8 +209,8 @@ describe("Analyze report dashboard", () => {
     expect(screen.queryByTestId("country-detail")).not.toBeInTheDocument();
   });
   it("keeps the clicked country selected until another explicit selection or dismissal", async () => {
-    show();
-    await screen.findByRole("region", { name: "閲覧回数" });
+    show("summary");
+    await screen.findByRole("region", { name: "国別の地球儀" });
     const map = screen.getByRole("region", { name: "国別の地球儀" });
     const japan = within(map).getByRole("button", { name: "日本 (JP): 総合" });
     const korea = within(map).getByRole("button", { name: /\(KR\): 総合/ });
@@ -217,8 +228,8 @@ describe("Analyze report dashboard", () => {
     expect(within(summary).getByRole("heading", { name: "すべて" })).toBeInTheDocument();
   });
   it("switches the coloring metric and clears the keyboard country selection", async () => {
-    show();
-    await screen.findByRole("region", { name: "閲覧回数" });
+    show("summary");
+    await screen.findByRole("region", { name: "国別の地球儀" });
     const map = screen.getByRole("region", { name: "国別の地球儀" });
     const color = within(map).getByRole("combobox", { name: "色分けする指標" });
     expect(color).toHaveValue("overall");
@@ -234,8 +245,8 @@ describe("Analyze report dashboard", () => {
     expect(screen.getByRole("region", { name: "国別サマリー" })).toBeInTheDocument();
   });
   it("shows each country's metric ranks only for a selected known country", async () => {
-    show();
-    await screen.findByRole("region", { name: "閲覧回数" });
+    show("summary");
+    await screen.findByRole("region", { name: "国別の地球儀" });
     const globe = screen.getByRole("region", { name: "国別の地球儀" });
     const summary = within(globe).getByRole("region", { name: "国別サマリー" });
     expect(within(summary).queryAllByText(/^[0-9]+位$/)).toHaveLength(0);
@@ -245,11 +256,11 @@ describe("Analyze report dashboard", () => {
     expect(within(summary).getAllByText("1位")).toHaveLength(7);
     fireEvent.click(within(globe).getByRole("button", { name: "表示をリセット" }));
     expect(within(summary).queryAllByText(/^[0-9]+位$/)).toHaveLength(0);
-    expect(mocks.fetch).toHaveBeenCalledTimes(6);
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
   });
   it("defaults to overall coloring while retaining individual country metrics", async () => {
-    show();
-    await screen.findByRole("region", { name: "閲覧回数" });
+    show("summary");
+    await screen.findByRole("region", { name: "国別の地球儀" });
     const globe = screen.getByRole("region", { name: "国別の地球儀" });
     const select = within(globe).getByRole("combobox", { name: "色分けする指標" });
     expect(within(select).getByRole("option", { name: "総合" })).toHaveValue("overall");
@@ -263,13 +274,14 @@ describe("Analyze report dashboard", () => {
     expect(screen.getByTestId("country-detail")).toHaveTextContent("20 秒");
     fireEvent.change(select, { target: { value: "views" } });
     expect(within(globe).getByRole("button", { name: /\(KR\): 12/ })).toBeInTheDocument();
-    expect(mocks.fetch).toHaveBeenCalledTimes(4);
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
   });
   it("shows weighted average engagement for the period, country, daily rows and globe colors", async () => {
-    show();
+    const switchView = show();
     const card = await screen.findByRole("region", { name: "平均エンゲージメント時間" });
     expect(within(card).getByTestId("metric-total")).toHaveTextContent("15 秒");
     expect(within(card).getByText("期間平均")).toBeInTheDocument();
+    switchView("summary");
     const globe = screen.getByRole("region", { name: "国別の地球儀" });
     expect(within(globe).getByRole("region", { name: "国別サマリー" })).toHaveTextContent("15 秒");
     fireEvent.change(within(globe).getByRole("combobox", { name: "色分けする指標" }), { target: { value: "engagementTime" } });
@@ -288,9 +300,10 @@ describe("Analyze report dashboard", () => {
         },
       },
     ));
-    show();
+    const switchView = show();
     const card = await screen.findByRole("region", { name: "平均エンゲージメント時間" });
     expect(within(card).getByTestId("metric-total")).toHaveTextContent("—");
+    switchView("summary");
     const globe = screen.getByRole("region", { name: "国別の地球儀" });
     fireEvent.change(within(globe).getByRole("combobox", { name: "色分けする指標" }), { target: { value: "engagementTime" } });
     expect(within(globe).getByRole("button", { name: /\(KR\): —/ })).toHaveAttribute("fill", "#cbd5e1");
@@ -301,7 +314,7 @@ describe("Analyze report dashboard", () => {
     expect(within(views).getByTestId("metric-total")).toHaveTextContent(
       "9,007,199,254,740,993",
     );
-    expect(within(views).getByRole("button", { name: /国不明/ })).toBeInTheDocument();
+    expect(within(views).queryByRole("button", { name: /国不明/ })).not.toBeInTheDocument();
     const submissions = screen.getByRole("region", { name: "提出回数" });
     expect(within(submissions).getByTestId("metric-submitters")).toHaveTextContent(
       "3",
@@ -380,7 +393,7 @@ describe("Analyze report dashboard", () => {
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps expanded reports mounted while loading and ignores a slower previous country", async () => {
+  it("keeps detail charts mounted while loading and ignores a slower previous country", async () => {
     const pending = new Map<string, (response: Response) => void>();
     mocks.fetch.mockImplementation((url: string) => {
       const country = new URL(url, "http://localhost").searchParams.get("country");
@@ -389,25 +402,23 @@ describe("Analyze report dashboard", () => {
     });
     show();
     const views = await screen.findByRole("region", { name: "閲覧回数" });
-    const detail = views.querySelector("details")!;
-    fireEvent.click(within(views).getByText("詳細", { selector: "summary" }));
-    expect(detail).toHaveAttribute("open");
-    const globe = screen.getByRole("region", { name: "国別の地球儀" });
-    fireEvent.click(within(globe).getByRole("button", { name: /日本 \(JP\):/ }));
+    const trend = within(views).getByRole("region", { name: "閲覧回数: 日別推移" });
+    expect(within(views).queryByText("詳細", { selector: "summary" })).not.toBeInTheDocument();
+    fireEvent.change(countrySelect(), { target: { value: "JP" } });
     expect(screen.getByRole("region", { name: "閲覧回数" })).toBe(views);
-    expect(detail).toHaveAttribute("open");
+    expect(within(views).getByRole("region", { name: "閲覧回数: 日別推移" })).toBe(trend);
     expect(within(views).getByTestId("metric-total")).toHaveTextContent("9,007,199,254,740,993");
     expect(screen.getByRole("heading", { name: "Wiki分析", level: 3 })).toBeInTheDocument();
     expect(screen.queryByText("レポートを取得しています…")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /^Wiki分析/, level: 3 }).parentElement).toHaveAttribute("aria-busy", "true");
-    fireEvent.click(within(globe).getByRole("button", { name: /\(KR\):/ }));
+    fireEvent.change(countrySelect(), { target: { value: "KR" } });
     await act(async () => {
       pending.get("KR:app")!(Response.json(appReport));
       pending.get("KR:wiki")!(Response.json({ ...wikiReport, views: { ...wikiReport.views, total: "20" } }));
     });
     await waitFor(() => expect(within(views).getByTestId("metric-total")).toHaveTextContent(/^20$/));
     expect(screen.getByRole("heading", { name: "Wiki分析", level: 3 })).toBeInTheDocument();
-    expect(detail).toHaveAttribute("open");
+    expect(within(views).getByRole("region", { name: "閲覧回数: 日別推移" })).toBe(trend);
     await act(async () => {
       pending.get("JP:app")!(Response.json(appReport));
       pending.get("JP:wiki")!(Response.json({ ...wikiReport, views: { ...wikiReport.views, total: "10" } }));
@@ -421,14 +432,13 @@ describe("Analyze report dashboard", () => {
     show();
     await screen.findByRole("region", { name: "閲覧回数" });
     mocks.fetch.mockResolvedValue(Response.json({}, { status: 403 }));
-    const globe = screen.getByRole("region", { name: "国別の地球儀" });
-    fireEvent.click(within(globe).getByRole("button", { name: /日本 \(JP\):/ }));
+    fireEvent.change(countrySelect(), { target: { value: "JP" } });
     await screen.findByRole("alert");
     expect(screen.queryByRole("region", { name: "閲覧回数" })).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "国別の地球儀" })).not.toBeInTheDocument();
   });
 
-  it("loads country-specific totals and daily trends on click, keeps the global globe and resets to all", async () => {
+  it("loads country-specific totals and daily trends from the details selector and resets to all", async () => {
     mocks.fetch.mockImplementation(async (url: string) => {
       const country = new URL(url, "http://localhost").searchParams.get("country");
       return Response.json(url.includes("/app/") ? !country ? appReport : {
@@ -446,24 +456,20 @@ describe("Analyze report dashboard", () => {
     });
     show();
     await screen.findByRole("region", { name: "閲覧回数" });
-    const globe = screen.getByRole("region", { name: "国別の地球儀" });
-    const japan = within(globe).getByRole("button", { name: /日本 \(JP\):/ });
-    fireEvent.pointerEnter(japan);
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
-    fireEvent.click(japan);
+    fireEvent.change(countrySelect(), { target: { value: "JP" } });
     const selected = await screen.findByRole("region", { name: "閲覧回数" });
     await waitFor(() => expect(within(selected).getByTestId("metric-total")).toHaveTextContent(/^7$/));
     expect(within(selected).queryByRole("combobox")).not.toBeInTheDocument();
     await waitFor(() => expect(within(screen.getByRole("region", { name: "登録者数" })).getByTestId("metric-total")).toHaveTextContent(/^2$/));
     expect(within(selected).queryByRole("region", { name: "閲覧回数: 国別詳細" })).not.toBeInTheDocument();
     expect(within(selected).getByRole("region", { name: "閲覧回数: 日別推移" })).toBeInTheDocument();
-    expect(within(globe).getByRole("button", { name: /\(KR\): 総合/ })).toBeInTheDocument();
-    fireEvent.click(within(globe).getByRole("button", { name: /\(KR\):/ }));
+    fireEvent.change(countrySelect(), { target: { value: "KR" } });
     await waitFor(() => expect(within(screen.getByRole("region", { name: "閲覧回数" })).getByTestId("metric-total")).toHaveTextContent(/^4$/));
     const koreaSelected = screen.getByRole("region", { name: "閲覧回数" });
     expect(within(koreaSelected).queryByRole("region", { name: "閲覧回数: 国別詳細" })).not.toBeInTheDocument();
     expect(within(koreaSelected).getByRole("region", { name: "閲覧回数: 日別推移" })).toBeInTheDocument();
-    fireEvent.click(within(globe).getByRole("button", { name: "表示をリセット" }));
+    fireEvent.change(countrySelect(), { target: { value: "" } });
     expect(within(screen.getByRole("region", { name: "閲覧回数" })).getByTestId("metric-total")).toHaveTextContent("9,007,199,254,740,993");
     expect(within(screen.getByRole("region", { name: "閲覧回数" })).getByRole("region", { name: "閲覧回数: 国別詳細" })).toBeInTheDocument();
     const countryQueries = mocks.fetch.mock.calls.map(([url]) => new URL(String(url), "http://localhost")).filter((url) => url.searchParams.has("country"));
@@ -481,19 +487,19 @@ it("lazily enters domestic reports, selects/clears a region and restores the glo
     if (parsed.searchParams.has("region")) for (const metric of Object.values(report)) metric.total = "42";
     return Response.json(url.includes("regional-daily-summary") ? report : base);
   });
-  show();
+  show("summary");
   const globe = await screen.findByRole("group", { name: "国別の地球儀" });
   fireEvent.keyDown(globe, { key: "ArrowRight" });
   const rotation = globe.getAttribute("data-rotation");
   fireEvent.click(within(globe).getByRole("button", { name: /日本 \(JP\):/ }));
-  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(4));
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
   expect(mocks.fetch.mock.calls.some(([url]) => String(url).includes("regional"))).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "都道府県・州・省別のデータを見る" }));
   const domestic = await screen.findByRole("region", { name: "国内地図" });
   await waitFor(() => expect(mocks.fetch.mock.calls.filter(([url]) => String(url).includes("regional"))).toHaveLength(2));
   expect(screen.queryByRole("group", { name: "国別の地球儀" })).not.toBeInTheDocument();
   fireEvent.click(within(domestic).getByRole("button", { name: /東京都 \(JP-13\)/ }));
-  await waitFor(() => expect(within(screen.getByRole("region", { name: "閲覧回数" })).getByTestId("metric-total")).toHaveTextContent(/^42$/));
+  await waitFor(() => expect(within(regionalSummary()).getByText("閲覧回数").parentElement).toHaveTextContent("42"));
   const queries = mocks.fetch.mock.calls.filter(([url]) => String(url).includes("regional")).map(([url]) => new URL(String(url), "http://localhost"));
   expect(queries.slice(-2).map(url => url.searchParams.get("region"))).toEqual(["JP-13", "JP-13"]);
   fireEvent.click(screen.getByRole("button", { name: "表示をリセット" }));
@@ -509,7 +515,7 @@ it("lazily enters domestic reports, selects/clears a region and restores the glo
 });
 
 it("does not offer domestic navigation for unsupported countries", async () => {
-  show();
+  show("summary");
   const globe = await screen.findByRole("group", { name: "国別の地球儀" });
   fireEvent.click(within(globe).getByRole("button", { name: /\(IN\):/ }));
   expect(screen.queryByRole("button", { name: "都道府県・州・省別のデータを見る" })).not.toBeInTheDocument();
@@ -523,41 +529,34 @@ it("never relabels delayed regional values and cancels domestic requests on retu
     return Response.json(url.includes("regional") ? regionalize(base) : base);
   });
   show();
-  const globe = await screen.findByRole("group", { name: "国別の地球儀" });
-  fireEvent.click(within(globe).getByRole("button", { name: /日本 \(JP\):/ }));
-  fireEvent.click(screen.getByRole("button", { name: "都道府県・州・省別のデータを見る" }));
-  const domestic = await screen.findByRole("region", { name: "国内地図" });
-  await waitFor(() => expect(within(screen.getByRole("region", { name: "地域別サマリー" })).getByText("閲覧回数")).toBeInTheDocument());
+  await screen.findByRole("region", { name: "閲覧回数" });
+  fireEvent.change(countrySelect(), { target: { value: "JP" } });
+  fireEvent.change(regionSelect(), { target: { value: "regional" } });
+  await screen.findByRole("region", { name: "閲覧回数: 日別推移" });
   const viewsCard = screen.getByRole("region", { name: "閲覧回数" });
-  fireEvent.click(within(viewsCard).getByText("詳細"));
-  expect(viewsCard.querySelector("details")).toHaveAttribute("open");
-  fireEvent.click(within(domestic).getByRole("button", { name: /東京都 \(JP-13\)/ }));
+  expect(within(viewsCard).getByRole("region", { name: "閲覧回数: 日別推移" })).toBeInTheDocument();
+  fireEvent.change(regionSelect(), { target: { value: "JP-13" } });
   await waitFor(() => expect(pending).toHaveLength(2));
-  expect(screen.getByRole("region", { name: "地域別サマリー" })).toHaveTextContent("東京都");
-  expect(within(screen.getByRole("region", { name: "地域別サマリー" })).getByText("閲覧回数").parentElement).toHaveTextContent("—");
   expect(screen.getByRole("region", { name: "閲覧回数" })).toBe(viewsCard);
   expect(within(viewsCard).getByTestId("metric-total")).toHaveTextContent(/^—$/);
-  expect(viewsCard.querySelector("details")).toHaveAttribute("open");
-  fireEvent.click(within(domestic).getByRole("button", { name: /大阪府 \(JP-27\)/ }));
+  expect(viewsCard.querySelector("details")).not.toBeInTheDocument();
+  fireEvent.change(regionSelect(), { target: { value: "JP-27" } });
   await waitFor(() => expect(pending).toHaveLength(4));
   expect(pending.slice(0,2).every(p=>p.signal?.aborted)).toBe(true);
   await act(async () => pending.slice(0,2).forEach(p=>p.resolve(Response.json(regionalize(wikiReport)))));
-  expect(screen.getByRole("region", { name: "地域別サマリー" })).toHaveTextContent("大阪府");
-  expect(within(screen.getByRole("region", { name: "地域別サマリー" })).getByText("閲覧回数").parentElement).toHaveTextContent("—");
   expect(screen.getByRole("region", { name: "閲覧回数" })).toBe(viewsCard);
-  expect(viewsCard.querySelector("details")).toHaveAttribute("open");
-  fireEvent.click(screen.getByRole("button", { name: "地球儀に戻る" }));
+  expect(viewsCard.querySelector("details")).not.toBeInTheDocument();
+  fireEvent.change(countrySelect(), { target: { value: "" } });
   await waitFor(() => expect(pending.every(p=>p.signal?.aborted)).toBe(true));
   await act(async () => pending.forEach(p=>p.resolve(Response.json(regionalize(wikiReport)))));
-  expect(screen.queryByRole("region", { name: "地域別サマリー" })).not.toBeInTheDocument();
 });
 it("transfers applied Wiki/language/period conditions to domestic APIs and resets on condition changes", async () => {
   mocks.fetch.mockImplementation(async (url: string) => {
     const base = url.includes("/app/") ? appReport : wikiReport;
     return Response.json(url.includes("regional") ? regionalize(base) : base);
   });
-  show();
-  await screen.findByRole("region", { name: "閲覧回数" });
+  show("summary");
+  await screen.findByRole("region", { name: "国別の地球儀" });
   fireEvent.change(screen.getByLabelText("開始日"), { target: { value: "2026-01-01" } });
   fireEvent.change(screen.getByLabelText("終了日"), { target: { value: "2026-01-02" } });
   fireEvent.change(screen.getByLabelText("言語"), { target: { value: "ko" } });
@@ -585,16 +584,15 @@ it.each([401,403,422,500])("clears regional results on HTTP %i and retries witho
     return Response.json(url.includes("regional")?regionalize(base):base);
   });
   show();
-  const globe=await screen.findByRole("group",{name:"国別の地球儀"});
-  fireEvent.click(within(globe).getByRole("button",{name:/日本 \(JP\):/}));
-  fireEvent.click(screen.getByRole("button",{name:"都道府県・州・省別のデータを見る"}));
-  await waitFor(()=>expect(within(screen.getByRole("region",{name:"地域別サマリー"})).getByText("登録者数")).toBeInTheDocument());
-  expect(within(screen.getByRole("region",{name:"登録者数"})).queryByText("期間総計")).not.toBeInTheDocument();
+  await screen.findByRole("region", { name: "閲覧回数" });
+  fireEvent.change(countrySelect(), { target: { value: "JP" } });
+  fireEvent.change(regionSelect(), { target: { value: "regional" } });
+  const balance = await screen.findByRole("region", { name: "登録者数" });
+  expect(within(balance).queryByText("期間総計")).not.toBeInTheDocument();
   failed=true;
-  fireEvent.click(within(screen.getByRole("region",{name:"国内地図"})).getByRole("button",{name:/東京都 \(JP-13\)/}));
+  fireEvent.change(regionSelect(), { target: { value: "JP-13" } });
   await screen.findByRole("alert");
   expect(screen.queryByRole("region",{name:"閲覧回数"})).not.toBeInTheDocument();
-  if([401,403].includes(status)) expect(screen.queryByRole("button",{name:"地球儀に戻る"})).not.toBeInTheDocument();
   failed=false;
   await waitFor(()=>expect(screen.getByRole("button",{name:"分析を取得"})).not.toBeDisabled());
   fireEvent.click(screen.getByRole("button",{name:"分析を取得"}));
@@ -666,9 +664,8 @@ it("rejects invalid shared filters without sending them to the report APIs", asy
 
 it("restores a pinned country from the URL and writes clicks without resetting globe rotation", async () => {
   replaceState(null, "", "/admin/analyze?country=JP");
-  show();
-  await screen.findByRole("region", { name: "閲覧回数" });
-  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(4));
+  show("summary");
+  await screen.findByRole("region", { name: "国別の地球儀" });
   const globe = screen.getByRole("group", { name: "国別の地球儀" });
   expect(screen.getByRole("region", { name: "国別サマリー" })).toHaveTextContent("日本 (JP)");
   expect(screen.getByRole("button", { name: "都道府県・州・省別のデータを見る" })).toBeInTheDocument();
@@ -677,7 +674,7 @@ it("restores a pinned country from the URL and writes clicks without resetting g
   fireEvent.pointerEnter(within(globe).getByRole("button", { name: /\(KR\):/ }));
   expect(new URL(window.location.href).searchParams.get("country")).toBe("JP");
   fireEvent.click(within(globe).getByRole("button", { name: /\(KR\):/ }));
-  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(6));
+  await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
   expect(new URL(window.location.href).searchParams.get("country")).toBe("KR");
   expect(screen.getByRole("group", { name: "国別の地球儀" })).toBe(globe);
   expect(globe).toHaveAttribute("data-rotation", rotation);
@@ -694,9 +691,9 @@ it.each(["JP-13", "unknown"])("restores a shared region %s and cleans the URL on
     return Response.json(url.includes("regional-daily-summary") ? report : base);
   });
   replaceState(null, "", `/admin/analyze?test=true&country=JP&region=${region}`);
-  show();
+  show("summary");
   const domestic = await screen.findByRole("region", { name: "国内地図" });
-  await waitFor(() => expect(within(screen.getByRole("region", { name: "閲覧回数" })).getByTestId("metric-total")).toHaveTextContent(/^42$/));
+  await waitFor(() => expect(within(regionalSummary()).getByText("閲覧回数").parentElement).toHaveTextContent("42"));
   expect(screen.getByRole("region", { name: "地域別サマリー" })).toHaveTextContent(region === "unknown" ? "地域不明" : "東京都");
   const selectedQueries = mocks.fetch.mock.calls.map(([url]) => new URL(String(url), "http://localhost")).filter(url => url.searchParams.has("region"));
   expect(selectedQueries).toHaveLength(2);

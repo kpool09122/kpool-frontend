@@ -201,14 +201,10 @@ test.describe("Analyze reports", () => {
         route.fulfill({ json: principal }),
       );
       let denied = false;
-      let holdCountry = false;
-      let releaseCountry = () => {};
-      const countryGate = new Promise<void>((resolve) => { releaseCountry = resolve; });
       const queries: URL[] = [];
       await page.route(/\/api\/analyze\/(app|wiki)\/daily-summary/, async (route) => {
         const url = new URL(route.request().url());
         queries.push(url);
-        if (holdCountry && url.searchParams.has("country")) await countryGate;
         return route.fulfill({
           status: denied ? 403 : 200,
           json: denied
@@ -227,16 +223,12 @@ test.describe("Analyze reports", () => {
         name: "閲覧回数",
         exact: true,
       });
-      await expect(views.getByTestId("metric-total")).toHaveText(
-        "9,007,199,254,740,993",
-      );
-      await expect(
-        dashboard
-          .getByRole("region", { name: "提出回数", exact: true })
-          .getByTestId("metric-submitters"),
-      ).toHaveText("3");
-      await views.locator("summary").filter({ hasText: /^詳細$/ }).click();
+      await expect(views).toHaveCount(0);
       const map = dashboard.getByRole("region", { name: "国別の地球儀", exact: true });
+      await expect(map).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(map).toHaveCSS("border-top-width", "0px");
+      const summaryBackground = await map.getByRole("region", { name: "国別サマリー", exact: true })
+        .evaluate((element) => getComputedStyle(element).backgroundColor);
       const korea = map.locator('path[data-country="KR"]');
       await korea.scrollIntoViewIfNeeded();
       await korea.hover();
@@ -245,18 +237,13 @@ test.describe("Analyze reports", () => {
       const japan = map.locator('path[data-country="JP"]');
       await japan.focus();
       const beforeCountry = (await map.boundingBox())!;
-      holdCountry = true;
       await page.keyboard.press("Enter");
-      await expect.poll(() => queries.filter((url) => url.searchParams.get("country") === "JP").length).toBe(2);
-      await expect(views).toBeAttached();
-      await expect(views.locator("details").first()).toHaveAttribute("open", "");
-      await expect(dashboard.getByText("レポートを取得しています…", { exact: true })).toHaveCount(0);
+      await expect(page).toHaveURL(/country=JP/);
+      expect(queries.filter((url) => url.searchParams.has("country"))).toHaveLength(0);
+      await expect(views).toHaveCount(0);
       const duringCountry = (await map.boundingBox())!;
       expect(Math.abs(duringCountry.y - beforeCountry.y)).toBeLessThan(1);
       expect(Math.abs(duringCountry.height - beforeCountry.height)).toBeLessThan(1);
-      holdCountry = false;
-      releaseCountry();
-      await expect(dashboard.getByRole("heading", { name: "Wiki分析", level: 3 }).locator("..")).toHaveAttribute("aria-busy", "false");
       await expect(map.getByTestId("country-detail")).toContainText("日本 (JP)");
       await expect(map.getByTestId("country-detail")).toContainText("0 秒");
       await expect(map.getByTestId("country-detail").getByText("2位", { exact: true })).toHaveCount(7);
@@ -303,13 +290,24 @@ test.describe("Analyze reports", () => {
       await expect(map.locator('path[data-country="JP"]')).toBeVisible();
       expect(queries).toHaveLength(requestsBeforeRotation);
       await map.screenshot({ path: testInfo.outputPath(`globe-${mobile ? "mobile" : "desktop"}.png`) });
-      await expect(views.locator("details").first()).toHaveAttribute("open", "");
-      await expect(views.getByRole("button", { name: /国不明/ })).toContainText(
-        "4",
+      await page.getByRole("tab", { name: "詳細", exact: true }).click();
+      await expect(map).toHaveCount(0);
+      await expect(views).toHaveCSS("background-color", summaryBackground);
+      await expect(views.getByTestId("metric-total")).toHaveText(
+        "9,007,199,254,740,993",
       );
+      await expect(
+        dashboard
+          .getByRole("region", { name: "提出回数", exact: true })
+          .getByTestId("metric-submitters"),
+      ).toHaveText("3");
+      await expect(views.locator("details")).toHaveCount(0);
+      await expect(views.getByRole("button", { name: /国不明/ })).toHaveCount(0);
       const countryChart = views.getByRole("region", { name: "閲覧回数: 国別詳細" });
-      await countryChart.locator(".recharts-wrapper").hover({ position: { x: 228, y: 120 } });
-      await expect(countryChart.getByRole("button", { name: /\(KR\)/ })).toHaveAttribute("aria-pressed", "true");
+      const koreaLegend = countryChart.getByRole("button", { name: /\(KR\)/ });
+      await koreaLegend.hover();
+      await expect(koreaLegend).toHaveAttribute("aria-pressed", "true");
+      await expect(countryChart.getByText(/%$/)).toHaveCount(0);
       await expect(countryChart.locator(".recharts-tooltip-wrapper")).toHaveCount(0);
       await views.getByRole("region", { name: "閲覧回数: 日別推移" }).getByRole("application").focus();
       await expect(views.getByText("2020-01-01", { exact: true })).toBeVisible();
@@ -319,6 +317,7 @@ test.describe("Analyze reports", () => {
       await expect(views.getByTestId("daily-detail")).toHaveCount(0);
       await expect(views.locator(".recharts-pie-sector").first()).toBeVisible();
       await views.screenshot({ path: testInfo.outputPath(`charts-${mobile ? "mobile" : "desktop"}.png`) });
+      await page.getByRole("tab", { name: "サマリー", exact: true }).click();
       await dashboard
         .getByLabel("開始日", { exact: true })
         .fill("2020-01-01");
@@ -442,6 +441,7 @@ for (const mobile of [false, true]) test(`domestic drilldown and restore ${mobil
   await page.route(/\/api\/analyze\/(app|wiki)\/daily-summary/, route=>route.fulfill({json:route.request().url().includes("/app/")?appReport:wikiReport}));
   const queries: URL[]=[];
   const regionalResponses: (() => void)[] = [];
+  let holdRegion = true;
   await page.route(/\/api\/analyze\/(app|wiki)\/regional-daily-summary/, async route=>{
     const url=new URL(route.request().url());queries.push(url);
     const report=regionalize(url.pathname.includes("/app/")?appReport:wikiReport);
@@ -449,7 +449,7 @@ for (const mobile of [false, true]) test(`domestic drilldown and restore ${mobil
       metric.regions.push({region:"JP-01",mapSupported:true,value:"15",denominator:null,quality:[]});
       if(url.searchParams.has("region")) metric.total="42";
     }
-    if (url.searchParams.has("region")) await new Promise<void>(resolve => regionalResponses.push(resolve));
+    if (holdRegion && url.searchParams.has("region")) await new Promise<void>(resolve => regionalResponses.push(resolve));
     return route.fulfill({json:report});
   });
   await page.goto("/admin/analyze?test=true");
@@ -464,25 +464,41 @@ for (const mobile of [false, true]) test(`domestic drilldown and restore ${mobil
   await entry.click();
   const domestic=page.getByRole("region",{name:"国内地図",exact:true});
   await expect(domestic).toBeVisible();
+  await expect(domestic).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(domestic).toHaveCSS("border-top-width", "0px");
   await expect.poll(()=>queries.length).toBe(2);
   await domestic.getByRole("combobox",{name:"色分けする指標"}).selectOption("views");
   const hokkaido=domestic.locator('[data-region="JP-01"]');
   await expect(hokkaido).not.toHaveAttribute("fill","#cbd5e1");
-  const countryViewsCard = page.getByRole("region", { name: "閲覧回数", exact: true });
-  await countryViewsCard.locator("summary").click();
-  await expect(countryViewsCard.locator(".recharts-pie")).toBeVisible();
-  await expect(countryViewsCard.getByRole("button", { name: /北海道 \(JP-01\)/ })).toBeVisible();
-  const viewsCardElement = await countryViewsCard.elementHandle();
-  await hokkaido.click();
-  await expect.poll(()=>queries.filter(url=>url.searchParams.get("region")==="JP-01").length).toBe(2);
-  await expect(countryViewsCard.getByTestId("metric-total")).toHaveText("—");
-  expect(await viewsCardElement!.evaluate(element => element.isConnected)).toBe(true);
-  await expect(countryViewsCard.locator("details")).toHaveAttribute("open", "");
-  regionalResponses.splice(0).forEach(resolve => resolve());
-  await expect(page.getByRole("region",{name:"閲覧回数",exact:true}).getByTestId("metric-total")).toHaveText("42");
-  await expect(page.getByRole("region",{name:"地域別サマリー"})).toContainText("北海道 (JP-01)");
+  const summaryTab = page.getByRole("tab", { name: "サマリー", exact: true });
+  const detailsTab = page.getByRole("tab", { name: "詳細", exact: true });
+  const regionSummary = page.getByRole("region", { name: "地域別サマリー" });
+  const countryFilter = page.getByRole("combobox", { name: "国", exact: true });
+  const regionFilter = page.getByRole("combobox", { name: "地域", exact: true });
   const viewsCard = page.getByRole("region", { name: "閲覧回数", exact: true });
-  await expect(viewsCard.locator("details")).toHaveAttribute("open", "");
+
+  await expect(viewsCard).toHaveCount(0);
+  await hokkaido.click();
+  await expect.poll(() => regionalResponses.length).toBe(2);
+  regionalResponses.splice(0).forEach((resolve) => resolve());
+  await expect(regionSummary).toContainText("北海道 (JP-01)");
+
+  await detailsTab.click();
+  await expect(domestic).toHaveCount(0);
+  await expect(countryFilter).toHaveValue("");
+  await expect(viewsCard.getByTestId("metric-total")).toHaveText("9,007,199,254,740,993");
+  await countryFilter.selectOption("JP");
+  await regionFilter.selectOption("regional");
+  await expect(viewsCard.locator(".recharts-pie")).toBeVisible();
+  await expect(viewsCard.getByRole("button", { name: /北海道 \(JP-01\)/ })).toBeVisible();
+  const viewsCardElement = await viewsCard.elementHandle();
+  await regionFilter.selectOption("JP-13");
+  await expect.poll(() => regionalResponses.length).toBe(2);
+  await expect(viewsCard.getByTestId("metric-total")).toHaveText("—");
+  expect(await viewsCardElement!.evaluate((element) => element.isConnected)).toBe(true);
+  holdRegion = false;
+  regionalResponses.splice(0).forEach((resolve) => resolve());
+  await expect(viewsCard.getByTestId("metric-total")).toHaveText("42");
   const trend = viewsCard.getByRole("region", { name: "閲覧回数: 日別推移", exact: true });
   await expect(trend.locator(".recharts-surface")).toBeVisible();
   await expect(trend.locator(".recharts-line-curve")).toHaveAttribute("d", /M/);
@@ -492,26 +508,24 @@ for (const mobile of [false, true]) test(`domestic drilldown and restore ${mobil
     return !!cardBox && !!chartBox && chartBox.width > 0 &&
       chartBox.x >= cardBox.x && chartBox.x + chartBox.width <= cardBox.x + cardBox.width + 1;
   }).toBe(true);
-  const tokyo = domestic.locator('[data-region="JP-13"]');
-  await tokyo.focus();
-  await tokyo.press("Enter");
-  await expect.poll(() => regionalResponses.length).toBe(2);
-  await expect(viewsCard.getByTestId("metric-total")).toHaveText("—");
-  expect(await viewsCardElement!.evaluate(element => element.isConnected)).toBe(true);
-  await expect(viewsCard.locator("details")).toHaveAttribute("open", "");
-  regionalResponses.splice(0).forEach(resolve => resolve());
+  await summaryTab.click();
+  await expect(regionSummary).toContainText("北海道 (JP-01)");
+  await expect(viewsCard).toHaveCount(0);
+  const summaryUrl = new URL(page.url());
+  expect(summaryUrl.searchParams.get("region")).toBe("JP-01");
+  expect(summaryUrl.searchParams.get("detailRegion")).toBe("JP-13");
+  await detailsTab.click();
+  await expect(regionFilter).toHaveValue("JP-13");
   await expect(viewsCard.getByTestId("metric-total")).toHaveText("42");
-  expect(await viewsCardElement!.evaluate(element => element.isConnected)).toBe(true);
-  await expect(viewsCard.locator("details")).toHaveAttribute("open", "");
+
+  await summaryTab.click();
+  await expect(domestic).toBeVisible();
   await domestic.scrollIntoViewIfNeeded();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:testInfo.outputPath(`domestic-${mobile?"mobile":"desktop"}.png`),fullPage:true});
-  await page.getByRole("button",{name:"表示をリセット"}).click();
-  await expect.poll(()=>queries.length).toBe(8);
   await page.getByRole("button",{name:"地球儀に戻る"}).click();
   await expect(globe).toBeVisible();await expect(globe).toHaveAttribute("data-rotation",rotation!);
   await expect(entry).toBeFocused();
-  await page.getByRole("button",{name:"分析を取得"}).click();
-  await expect(page.getByRole("button",{name:"分析を取得"})).toBeEnabled();
-  expect(queries).toHaveLength(8);
+  expect(new URL(page.url()).searchParams.get("detailRegion")).toBe("JP-13");
+
 });

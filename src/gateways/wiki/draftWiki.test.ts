@@ -1509,7 +1509,7 @@ describe("draftWiki", () => {
         name: "Nayeon", normalizedName: "nayeon", realName: "", normalizedRealName: "",
         birthday: null, agencyIdentifier: null, agency: null, emoji: "",
         representativeSymbol: "", position: "", mbti: null, zodiacSign: null,
-        englishLevel: null, height: null, bloodType: null, fandomName: "", groups: [],
+        englishLevel: null, height: 163, bloodType: null, fandomName: "", groups: [],
       },
       heroImage: null, sections: [],
     };
