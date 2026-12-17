@@ -1,5 +1,6 @@
 "use client";
 
+import { AdvertisementClient } from "../advertisement/AdvertisementClient";
 import { MonetizationClient } from "../monetization/MonetizationClient";
 import { AnalyzeClient } from "../analyze/AnalyzeClient";
 import { OfficialVideoInboxClient } from "../wiki/watch-requests/OfficialVideoInboxClient";
@@ -61,7 +62,7 @@ export function AdminAppClient({ data, returnTo = null, initialCountry = null }:
   );
 }
 
-type AdminClientPage = "monetization" | "analyze" | "accountAffiliations"
+type AdminClientPage = "advertisement" | "monetization" | "analyze" | "accountAffiliations"
   | "siteManagementPrincipalGroups"
   | "siteManagementAnnouncements"
   | "siteManagementContactManagement"
@@ -98,6 +99,7 @@ type AdminClientPage = "monetization" | "analyze" | "accountAffiliations"
   | "wikiUntranslated";
 
 export const resolveAdminClientPage = (pathname: string | null): AdminClientPage => {
+  if (pathname === "/admin/advertisement" || pathname?.startsWith("/admin/advertisement/")) return "advertisement";
   if (pathname === "/admin/monetization" || pathname?.startsWith("/admin/monetization/")) return "monetization";
   if (pathname === "/admin/analyze" || pathname?.startsWith("/admin/analyze/")) return "analyze";
   if (pathname?.startsWith("/admin/site-management")) {
@@ -213,6 +215,7 @@ function AdminResolvedPage({
   returnTo: string | null;
   initialCountry: string | null;
 }) {
+  if (page === "advertisement") return <AdvertisementClient />;
   if (page === "monetization") return <MonetizationClient />;
   if (page === "analyze") return <AnalyzeClient initialCountry={initialCountry} />;
   if (page === "siteManagementContactManagement") return <SiteManagementPageClient activeTab="contactManagement"><OperatorContactsClient /></SiteManagementPageClient>;

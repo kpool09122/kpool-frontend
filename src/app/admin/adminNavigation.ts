@@ -1,3 +1,4 @@
+import { canUseAdvertisement } from "@/gateways/advertisement/advertisementEligibility";
 import { getAccountIdentifierFromIdentity } from "@/gateways/account/accountIdentity";
 import { hasAccountPolicy } from "@/gateways/account/accountPolicy";
 import { isAccountActive, type AuthenticatedIdentitySummary } from "@/gateways/identity/identityApi";
@@ -11,7 +12,7 @@ import { adminSectionRoutes, type AdminSection } from "./adminTypes";
 export type AdminNavigationItem = {
   section: AdminSection;
   href: string;
-  labelKey: "monetizationMenu" | "analyzeMenu" | "wikiMenu" | "siteManagementMenu" | "accountSettingsMenu" | "settingsMenu";
+  labelKey: "advertisementMenu" | "monetizationMenu" | "analyzeMenu" | "wikiMenu" | "siteManagementMenu" | "accountSettingsMenu" | "settingsMenu";
 };
 
 /** The sidebar order also determines the default landing page. */
@@ -29,6 +30,7 @@ export function getAdminNavigation(identity: AuthenticatedIdentitySummary, princ
     ...(accountAvailable && !wikiStopped ? [{ section: "wiki" as const, href: adminSectionRoutes.wiki, labelKey: "wikiMenu" as const }] : []),
     ...(accountAvailable ? [{ section: "analyze" as const, href: adminSectionRoutes.analyze, labelKey: "analyzeMenu" as const }] : []),
     ...(canAccessSiteManagement(identity) ? [{ section: "siteManagement" as const, href: adminSectionRoutes.siteManagement, labelKey: "siteManagementMenu" as const }] : []),
+    ...(canUseAdvertisement(identity) ? [{ section: "advertisement" as const, href: adminSectionRoutes.advertisement, labelKey: "advertisementMenu" as const }] : []),
     ...(accountAvailable && getAccountIdentifierFromIdentity(identity) && hasAccountPolicy(identity) ? [{ section: "accountSettings" as const, href: adminSectionRoutes.accountSettings, labelKey: "accountSettingsMenu" as const }] : []),
     ...(accountAvailable && monetizationAvailable ? [{ section: "monetization" as const, href: adminSectionRoutes.monetization, labelKey: "monetizationMenu" as const }] : []),
     { section: "settings", href: adminSectionRoutes.settings, labelKey: "settingsMenu" },
@@ -40,6 +42,7 @@ export function getAdminInitialRoute(identity: AuthenticatedIdentitySummary, pri
 }
 
 export function resolveAdminSection(pathname: string | null): AdminSection {
+  if (pathname === "/admin/advertisement" || pathname?.startsWith("/admin/advertisement/")) return "advertisement";
   if (pathname === "/admin/monetization" || pathname?.startsWith("/admin/monetization/")) return "monetization";
   if (pathname === "/admin/analyze" || pathname?.startsWith("/admin/analyze/")) return "analyze";
   if (pathname?.startsWith("/admin/account")) return "accountSettings";

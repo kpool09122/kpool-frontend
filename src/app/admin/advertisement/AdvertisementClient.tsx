@@ -1,0 +1,63 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useAuthStore } from "@/gateways/auth/authStore";
+import { canUseAdvertisement } from "@/gateways/advertisement/advertisementEligibility";
+import { activateAdvertisement } from "@/gateways/advertisement/advertisementPrincipal";
+import { useAdmin } from "../AdminProvider";
+import { getAdminAccountScope } from "../accountScope";
+import { useAdvertisementPrincipal } from "./useAdvertisementPrincipal";
+
+export function AdvertisementClient() {
+  const { currentIdentity, refreshIdentity, t } = useAdmin();
+  const auth = useAuthStore();
+  const needsIdentity = auth.status === "loading" && auth.sessionVersion === 0 && !auth.identity;
+  useEffect(() => { if (needsIdentity) void refreshIdentity(); }, [needsIdentity, refreshIdentity]);
+  const identity = auth.identity;
+  if (!identity || getAdminAccountScope(identity) !== getAdminAccountScope(currentIdentity)) return <p role="status">{t.advertisement.loading}</p>;
+  if (!canUseAdvertisement(identity)) return <p role="alert">{t.advertisement.ineligible}</p>;
+  const scope = JSON.stringify([getAdminAccountScope(identity), auth.sessionVersion]);
+  return <AdvertisementWorkspace key={scope} />;
+}
+
+function AdvertisementWorkspace() {
+  const { currentIdentity, t: admin } = useAdmin();
+  const { sessionVersion } = useAuthStore();
+  const t = admin.advertisement;
+  const principal = useAdvertisementPrincipal(currentIdentity, sessionVersion);
+  const [activating, setActivating] = useState(false);
+  const [activationError, setActivationError] = useState<"forbidden" | "error" | null>(null);
+  const operation = useRef({ mounted: false, busy: false });
+  useEffect(() => {
+    const token = { mounted: true, busy: false }; operation.current = token;
+    return () => { token.mounted = false; };
+  }, []);
+  const state = principal.data;
+  const activate = async () => {
+    const token = operation.current;
+    if (!token.mounted || token.busy || state?.status !== "missing") return;
+    token.busy = true; setActivating(true); setActivationError(null);
+    const result = await activateAdvertisement();
+    if (!token.mounted) return;
+    if (result.ok || result.status === 409) await principal.refetch();
+    else setActivationError(result.status === 403 ? "forbidden" : "error");
+    if (!token.mounted) return;
+    token.busy = false; setActivating(false);
+  };
+  const retry = <button type="button" className="mt-5 rounded-lg border border-stroke-subtle px-5 py-2.5 disabled:opacity-60" disabled={principal.isFetching} onClick={() => { setActivationError(null); void principal.refetch(); }}>{t.retry}</button>;
+  if (principal.isPending) return <p role="status">{t.loading}</p>;
+  if (principal.isError || state?.status === "error" || activationError === "forbidden") return <section role="alert" className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
+    <p>{activationError === "forbidden" || (state?.status === "error" && state.httpStatus === 403) ? t.forbidden : t.error}</p>{retry}
+  </section>;
+  if (state?.status === "missing") return <section aria-label={admin.advertisementMenu} className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
+    <h2 className="text-xl font-semibold">{t.title}</h2>
+    <p className="mt-3 text-sm leading-7 text-text-muted">{t.description}</p>
+    {activationError ? <p role="alert" className="mt-4">{t.activationFailed}</p> : null}
+    <button type="button" className="mt-5 rounded-lg bg-brand-primary px-5 py-2.5 text-sm font-semibold text-on-primary disabled:cursor-not-allowed disabled:opacity-60" disabled={activating || principal.isFetching} onClick={activate}>{activating ? t.activating : t.activate}</button>
+  </section>;
+  if (state?.status !== "available") return null;
+  return <section aria-label={admin.advertisementMenu} className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
+    <p role={state.principal.status === "active" ? "status" : "alert"}>{state.principal.status === "active" ? t.active : t.stopped}</p>
+    <p className="mt-3 text-sm leading-7 text-text-muted">{t.description}</p>
+  </section>;
+}
