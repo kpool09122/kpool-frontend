@@ -1,3 +1,4 @@
+export * as advertisementApiTypes from "./advertisement-api";
 export * as analyzeApiTypes from "./analyze-api";
 export * as accountApiTypes from "./account-api";
 export * as identityApiTypes from "./identity-api";
