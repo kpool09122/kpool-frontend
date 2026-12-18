@@ -1,6 +1,3 @@
-// Generated with openapi-zod-client@1.18.3 --export-schemas --api-client-name advertisementApi
-// Source: kpool09122/kpool-backend@c830075d95c89857c6653c8ffa8c66b57ab9b6b6
-// doc/openapi/KPool.AdvertisementApi.openapi.yaml
 import { makeApi, Zodios, type ZodiosOptions } from "@zodios/core";
 import { z } from "zod";
 
