@@ -7,8 +7,8 @@ describe("Advertisement gateway", () => {
     expect(await getAdvertisementPrincipal({ fetchAdapter })).toEqual(status === 404 ? { status: "missing" } : { status: "error", httpStatus: status });
     expect(fetchAdapter).toHaveBeenCalledWith("/api/advertisement/principal/me", expect.objectContaining({ credentials: "include", cache: "no-store" }));
   });
-  it("validates the advertisement snapshot without monetization's accountPrincipalCount", async () => {
-    const principal = { principalIdentifier: id, identityIdentifier: id, status: "forced_stop", policies: [] };
+  it.each([{}, { accountPrincipalCount: 2 }])("validates a snapshot with optional count %j", async count => {
+    const principal = { principalIdentifier: id, identityIdentifier: id, status: "forced_stop", policies: [], ...count };
     expect(await getAdvertisementPrincipal({ fetchAdapter: vi.fn().mockResolvedValue(Response.json(principal)) })).toEqual({ status: "available", principal });
   });
   it.each([{}, null, { status: "unknown" }])("fails closed on invalid snapshot %j", async data => {

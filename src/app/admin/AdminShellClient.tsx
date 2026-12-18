@@ -11,6 +11,7 @@ import { getWikiNavigationGroups, resolveWikiCategory } from "./wiki/wikiNavigat
 import { useAdmin } from "./AdminProvider";
 import { AccountInitialSetupClient } from "./AccountInitialSetupClient";
 import { normalizeReturnTo } from "@/gateways/auth/authFlow";
+import { canUseAdvertisement } from "@/gateways/advertisement/advertisementEligibility";
 import { isAccountSetupRequired, isAccountStatusUnavailable, isAccountSuspended } from "@/gateways/identity/identityApi";
 
 const selectedSectionClass = "bg-brand-highlight/70 text-text-strong";
@@ -31,7 +32,7 @@ export function AdminShellClient({
   children,
 }: AdminShellClientProps) {
   const pathname = usePathname();
-  const { currentIdentity, t, principalState = { status: "idle" }, monetizationState = null } = useAdmin();
+  const { currentIdentity, t, principalState = { status: "idle" }, monetizationState = null, advertisementState = null } = useAdmin();
   const searchParams = useSearchParams();
   const [sidebarOverride, setSidebarOverride] = useState<boolean | null>(null);
   const isDesktop = useSyncExternalStore(subscribeToViewport, getDesktopSnapshot, () => false);
@@ -39,7 +40,7 @@ export function AdminShellClient({
   const isSidebarHydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const activeSection = resolveAdminSection(pathname);
   const isUserSettings = activeSection === "settings";
-  const navigation = getAdminNavigation(currentIdentity, principalState, monetizationState);
+  const navigation = getAdminNavigation(currentIdentity, principalState, { advertisementState, monetizationState });
   const showAnalyzeMenu = searchParams.get("test") === "true";
   const sidebarNavigation = navigation.filter((item) => item.section !== "analyze" || showAnalyzeMenu);
   const wikiGroups = principalState.status === "available" && principalState.principal.status === "active"
@@ -48,7 +49,9 @@ export function AdminShellClient({
   const fallbackRoute = navigation[0].href;
   const hiddenSection = !navigation.some((item) => item.section === activeSection);
   const monetizationUnresolved = activeSection === "monetization" && (!monetizationState || monetizationState.status === "error");
-  const shouldRedirect = hiddenSection && !monetizationUnresolved && !isAccountSetupRequired(currentIdentity) && !isAccountStatusUnavailable(currentIdentity);
+  const advertisementUnresolved = activeSection === "advertisement" && canUseAdvertisement(currentIdentity)
+    && (!advertisementState || advertisementState.status === "error");
+  const shouldRedirect = hiddenSection && !monetizationUnresolved && !advertisementUnresolved && !isAccountSetupRequired(currentIdentity) && !isAccountStatusUnavailable(currentIdentity);
   const accountSuspended = isAccountSuspended(currentIdentity);
   const accountPrincipalStopped = currentIdentity.accountPrincipalStatus === "suspended" || currentIdentity.accountPrincipalStatus === "forced_stop";
   const wikiPrincipalStopped = principalState.status === "available" && principalState.principal.status !== "active";

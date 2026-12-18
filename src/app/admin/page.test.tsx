@@ -60,6 +60,10 @@ vi.mock("@/gateways/monetization/monetizationPrincipal", async load => ({
   ...await load<typeof import("@/gateways/monetization/monetizationPrincipal")>(),
   getMonetizationPrincipal: vi.fn().mockResolvedValue({ status: "missing" }),
 }));
+vi.mock("@/gateways/advertisement/advertisementPrincipal", async load => ({
+  ...await load<typeof import("@/gateways/advertisement/advertisementPrincipal")>(),
+  getAdvertisementPrincipal: vi.fn().mockResolvedValue({ status: "missing" }),
+}));
 const passkeyMocks = vi.hoisted(() => ({
   list: vi.fn(),
 }));

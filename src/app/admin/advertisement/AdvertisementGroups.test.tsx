@@ -7,7 +7,7 @@ import type { AuthenticatedIdentitySummary } from "@/gateways/identity/identityA
 import { AdvertisementClient } from "./AdvertisementClient";
 const id = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
-const paths = { groups: "/admin/advertisement/principal-groups" };
+const paths = { root: "/admin/advertisement", groups: "/admin/advertisement/principal-groups" };
 const api = vi.hoisted(() => ({ pathname: "", principal: vi.fn(), activate: vi.fn(), groups: vi.fn(), save: vi.fn(), refresh: vi.fn(), identity: null as unknown as AuthenticatedIdentitySummary }));
 vi.mock("next/navigation", async load => ({
  ...await load<typeof import("next/navigation")>(),
@@ -23,7 +23,7 @@ function renderPage() {
  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
  const page = () => <QueryClientProvider client={client}><AdvertisementClient /></QueryClientProvider>;
  const view = render(page());
- return { ...view, visit: (pathname: string) => { api.pathname = pathname; view.rerender(page()); } };
+ return view;
 }
 function editSuccessorGroups() {
  const row = screen.getByRole("heading", { name: "Successor" }).closest("article")!;
@@ -40,12 +40,22 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("Advertisement settings", () => {
- it("keeps overview separate from permission management", async () => {
-  const view = renderPage(); await screen.findByText("Successor");
-  view.visit("/admin/advertisement");
-  expect(screen.queryByText("Successor")).not.toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: dictionaries.ja.admin.advertisement.overview, selected: true })).toBeInTheDocument();
-  view.visit(paths.groups); expect(await screen.findByText("Successor")).toBeInTheDocument();
+ it.each([paths.root, paths.groups])("opens with the user permissions tab selected at %s", async pathname => {
+  api.pathname = pathname;
+  renderPage();
+  const tab = await screen.findByRole("tab", { name: dictionaries.ja.admin.wikiPrincipalGroupManagementTab, selected: true });
+  expect(tab).toHaveAttribute("href", paths.groups);
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(await screen.findByText("Successor")).toBeInTheDocument();
+  expect(screen.queryByText(dictionaries.ja.admin.advertisement.active)).not.toBeInTheDocument();
+ });
+ it.each([undefined, 1])("hides permission management on a direct visit with a count of %s", async accountPrincipalCount => {
+  api.principal.mockResolvedValue({ ...snapshot, principal: { ...snapshot.principal, accountPrincipalCount } });
+  renderPage();
+  expect(await screen.findByText(dictionaries.ja.admin.advertisement.active)).toBeInTheDocument();
+  expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  expect(screen.queryByText(dictionaries.ja.admin.advertisement.noPermission)).not.toBeInTheDocument();
+  expect(api.groups).not.toHaveBeenCalled();
  });
  it("displays forced stops with a disabled lifecycle switch and can resume suspended members", async () => {
   const stopped = { ...list, users: [{ ...users[0], status: "forced_stop" }, { ...users[1], status: "suspended" }] };
@@ -89,7 +99,7 @@ describe("Advertisement settings", () => {
   expect(api.activate).not.toHaveBeenCalled(); fireEvent.click(button); fireEvent.click(button);
   expect(api.activate).toHaveBeenCalledTimes(1); expect(screen.getByRole("button", { name: "利用開始中…" })).toBeDisabled();
   await act(async () => finish({ ok: true }));
-  expect(await screen.findByRole("tab", { name: dictionaries.ja.admin.wikiPrincipalGroupManagementTab, selected: true })).toHaveAttribute("href", "/admin/advertisement/principal-groups");
+  expect(await screen.findByText("Successor")).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: dictionaries.ja.admin.advertisement.title })).not.toBeInTheDocument();
   expect(screen.queryByText(dictionaries.ja.admin.advertisement.description)).not.toBeInTheDocument();
   expect(screen.queryByText("利用中です。")).not.toBeInTheDocument();
@@ -101,7 +111,7 @@ describe("Advertisement settings", () => {
  });
  it("shows a retryable error and does not mistake errors for missing enrollment", async () => {
   api.principal.mockResolvedValueOnce({ status: "error" }).mockResolvedValue(snapshot); renderPage();
-  expect(await screen.findByText(dictionaries.ja.admin.advertisement.error)).toBeInTheDocument(); fireEvent.click(screen.getByRole("button", { name: "再取得" })); expect(await screen.findByRole("tab", { name: dictionaries.ja.admin.wikiPrincipalGroupManagementTab })).toBeInTheDocument();
+  expect(await screen.findByText(dictionaries.ja.admin.advertisement.error)).toBeInTheDocument(); fireEvent.click(screen.getByRole("button", { name: "再取得" })); expect(await screen.findByText("Successor")).toBeInTheDocument();
  });
  it.each([403, 500])("reports activation failure %s", async status => {
   api.principal.mockResolvedValue({ status: "missing" }); api.activate.mockResolvedValue({ ok: false, status }); renderPage(); fireEvent.click(await screen.findByRole("button", { name: "利用を開始する" })); expect(await screen.findByText(status === 403 ? dictionaries.ja.admin.advertisement.forbidden : dictionaries.ja.admin.advertisement.activationFailed)).toBeInTheDocument();
@@ -110,7 +120,7 @@ describe("Advertisement settings", () => {
   api.principal.mockResolvedValueOnce({ status: "missing" }).mockResolvedValue({ ...snapshot, principal: { ...snapshot.principal, status: "suspended" } }); api.activate.mockResolvedValue({ ok: false, status: 409 }); renderPage(); fireEvent.click(await screen.findByRole("button", { name: "利用を開始する" })); expect(await screen.findByText(dictionaries.ja.admin.advertisement.stopped)).toBeInTheDocument();
  });
  it("hides management for a non-manager", async () => {
-  api.principal.mockResolvedValue({ ...snapshot, principal: { ...snapshot.principal, policies: [] } }); renderPage(); await screen.findByRole("region", { name: dictionaries.ja.admin.advertisementMenu });  expect(screen.queryByRole("tab", { name: dictionaries.ja.admin.wikiPrincipalGroupManagementTab })).not.toBeInTheDocument(); expect(api.groups).not.toHaveBeenCalled();
+  api.principal.mockResolvedValue({ ...snapshot, principal: { ...snapshot.principal, policies: [] } }); renderPage(); await screen.findByText(dictionaries.ja.admin.advertisement.noPermission); expect(screen.queryByRole("button", { name: dictionaries.ja.admin.wikiPrincipalGroupSave })).not.toBeInTheDocument(); expect(api.groups).not.toHaveBeenCalled();
  });
  it("submits successor membership and old manager suspension in one atomic save", async () => {
   renderPage(); await screen.findByText("Successor");
@@ -126,7 +136,8 @@ describe("Advertisement settings", () => {
  it("retains committed-save feedback while removing controls after self-revocation", async () => {
   api.principal.mockResolvedValueOnce(snapshot).mockResolvedValue({ ...snapshot, principal: { ...snapshot.principal, policies: [] } }); renderPage(); await screen.findByText("Successor"); editSuccessorGroups(); fireEvent.click(screen.getByRole("button", { name: dictionaries.ja.admin.wikiPrincipalGroupSave }));
   await waitFor(() => {
-   expect(screen.queryByRole("tab", { name: dictionaries.ja.admin.wikiPrincipalGroupManagementTab })).not.toBeInTheDocument();
+   expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+   expect(screen.queryByRole("button", { name: dictionaries.ja.admin.wikiPrincipalGroupSave })).not.toBeInTheDocument();
    expect(screen.getByText(dictionaries.ja.admin.principalStatus.savedRefreshFailed)).toBeInTheDocument();
   });
    expect(screen.queryByRole("button", { name: dictionaries.ja.admin.wikiPrincipalGroupEditUserGroups })).not.toBeInTheDocument();

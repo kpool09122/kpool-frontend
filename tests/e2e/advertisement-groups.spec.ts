@@ -37,10 +37,10 @@ for (const [locale, menu, activate, manage, save, saved, status] of [
   expect(headingBox!.x).toBeGreaterThanOrEqual(toggleBox!.x + toggleBox!.width);
   await expect(page.getByRole("button", { name: activate, exact: true })).toBeVisible(); expect(enabled).toBe(false);
   await page.getByRole("button", { name: activate, exact: true }).click();
-  await expect(page.getByRole("tab", { name: manage, exact: true })).toHaveAttribute("aria-selected", "false");
+  const permissionsTab = page.getByRole("tab", { name: manage, exact: true });
+  await expect(permissionsTab).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab")).toHaveCount(1);
   await expect(page.getByRole("button", { name: activate, exact: true })).toHaveCount(0);
-  await page.getByRole("tab", { name: manage, exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/advertisement\/principal-groups$/);
   await expect(page.getByRole("heading", { name: manage, exact: true })).toBeVisible();
   const text = dictionaries[locale as Locale].admin;
   await page.locator("article").filter({ has: page.getByRole("heading", { name: "Successor", exact: true }) }).getByRole("button", { name: text.wikiPrincipalGroupEditUserGroups }).click();
@@ -64,7 +64,7 @@ for (const width of [1280, 390]) test(`${width}px: denied direct group access st
  let lists = 0;
  await page.route("**/api/advertisement/principal-groups", route => { lists++; return route.fulfill({ status: 403, json: {} }); });
  await page.goto("/admin/advertisement/principal-groups");
- await expect(page.getByText(dictionaries.ja.admin.advertisement.noPermission, { exact: true })).toBeVisible();
- await expect(page.getByRole("tab", { name: dictionaries.ja.admin.wikiPrincipalGroupManagementTab })).toHaveCount(0);
+ await expect(page).toHaveURL(/\/admin\/wiki\/editing$/);
+ await expect(page.locator("aside").getByRole("link", { name: dictionaries.ja.admin.advertisementMenu, exact: true, includeHidden: true })).toHaveCount(0);
  expect(lists).toBe(0);
 });

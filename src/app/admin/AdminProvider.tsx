@@ -16,10 +16,13 @@ import { useVideoPlayback } from "@/components/VideoPlayback/VideoPlaybackProvid
 import { reconcilePrivatePlayback } from "./privatePlaybackAccess";
 import type { MonetizationState } from "@/gateways/monetization/monetizationPrincipal";
 import { useMonetizationPrincipal } from "./monetization/useMonetizationPrincipal";
+import type { AdvertisementState } from "@/gateways/advertisement/advertisementPrincipal";
+import { useAdvertisementPrincipal } from "./advertisement/useAdvertisementPrincipal";
 
 type AdminContextValue = {
   principalState: WikiPrincipalState;
   monetizationState: MonetizationState | null;
+  advertisementState: AdvertisementState | null;
   currentIdentity: AuthenticatedIdentitySummary;
   locale: Locale;
   refreshIdentity: AuthIdentityRefresh;
@@ -76,16 +79,17 @@ function AdminSession({ children, initialPrincipalState, principalStateUpdatedAt
   children: ReactNode;
   initialPrincipalState: WikiPrincipalState;
   principalStateUpdatedAt?: number;
-  value: Omit<AdminContextValue, "principalState" | "monetizationState">;
+  value: Omit<AdminContextValue, "principalState" | "monetizationState" | "advertisementState">;
 }) {
   const principalState = useWikiPrincipalState(value.currentIdentity, initialPrincipalState, principalStateUpdatedAt);
   const sessionVersion = useAuthStore(state => state.sessionVersion);
   const monetization = useMonetizationPrincipal(value.currentIdentity, sessionVersion);
+  const advertisement = useAdvertisementPrincipal(value.currentIdentity, sessionVersion);
   const playback = useVideoPlayback()?.store;
   const principal = principalState.status === "available" && principalState.principal.status === "active" ? principalState.principal.principalIdentifier : null;
   useEffect(() => { if (playback) reconcilePrivatePlayback(playback, principal); }, [playback, principal]);
   return (
-    <AdminContext.Provider value={{ ...value, principalState, monetizationState: monetization.data ?? null }}>
+    <AdminContext.Provider value={{ ...value, principalState, monetizationState: monetization.data ?? null, advertisementState: advertisement.data ?? null }}>
       <PrincipalAccessMonitor identity={value.currentIdentity} refreshIdentity={value.refreshIdentity} t={value.t}>
         {children}
       </PrincipalAccessMonitor>

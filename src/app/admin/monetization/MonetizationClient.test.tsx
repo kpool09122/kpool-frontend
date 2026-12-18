@@ -76,6 +76,14 @@ describe("Monetization settings", () => {
   expect(screen.getAllByRole("tab")).toHaveLength(1);
   expect(api.groups).not.toHaveBeenCalled();
  });
+ it("opens card registration on a direct permissions visit when only one principal is registered", async () => {
+  api.pathname = paths.groups;
+  api.principal.mockResolvedValue({ ...snapshot, principal: { ...snapshot.principal, accountPrincipalCount: 1, policies: [...snapshot.principal.policies, cardPolicy] } });
+  renderPage();
+  expect(await screen.findByRole("tab", { name: paymentCardsDictionaries.ja.tab, selected: true })).toBeInTheDocument();
+  expect(screen.getAllByRole("tab")).toHaveLength(1);
+  expect(api.groups).not.toHaveBeenCalled();
+ });
  it("only enrolls explicitly and disables duplicate activation while awaiting authoritative access", async () => {
   api.principal.mockResolvedValueOnce({ status: "missing" }).mockResolvedValue(snapshot);
   let finish!: (value: { ok: true }) => void;

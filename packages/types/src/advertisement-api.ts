@@ -103,6 +103,7 @@ const PrincipalSnapshot = z
     principalIdentifier: KPool_Common_Uuid.uuid(),
     identityIdentifier: KPool_Common_Uuid.uuid(),
     status: z.enum(["active", "suspended", "forced_stop"]),
+    accountPrincipalCount: z.number().int().gte(1),
     policies: z.array(PrincipalPolicySummary),
   })
   .passthrough();

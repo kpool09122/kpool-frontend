@@ -4,7 +4,8 @@ import { browserApiFetch } from "@/gateways/support/browserApiFetch";
 import { principalGroupApiError, savePrincipalGroupRequest } from "@/gateways/support/principalGroupSave";
 import { readApiErrorBody } from "@/gateways/support/apiError";
 
-export const principalSchema = advertisementApiTypes.schemas.PrincipalSnapshot;
+// Older Advertisement API deployments omit the count.
+export const principalSchema = advertisementApiTypes.schemas.PrincipalSnapshot.partial({ accountPrincipalCount: true });
 export const createdPrincipalSchema = advertisementApiTypes.schemas.PrincipalSummary;
 export const groupsSchema = z.object({ principalGroups: z.array(advertisementApiTypes.schemas.PrincipalGroup) });
 export const membersSchema = z.object({ members: z.array(advertisementApiTypes.schemas.PrincipalGroupMember) });

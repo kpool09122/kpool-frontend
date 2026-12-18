@@ -55,6 +55,22 @@ describe("Monetization sidebar access", () => {
     expect(screen.getByRole("link", { name: menu })).toBeInTheDocument();
   });
 
+  it("redirects a single registered manager without payment or payout settings", () => {
+    mocks.pathname = "/admin/monetization";
+    mocks.state = { ...manager, principal: { ...manager.principal, accountPrincipalCount: 1 } };
+    expect(() => render(<AdminShellClient>settings</AdminShellClient>)).toThrow("redirect:/admin/wiki/editing");
+  });
+
+  it("keeps the sidebar entry for a single registered user with card access", () => {
+    mocks.state = { ...manager, principal: {
+      ...manager.principal,
+      accountPrincipalCount: 1,
+      policies: [{ policyIdentifier: "cards", name: "Card reader", statements: [{ effect: "allow", actions: ["payment_method_read"], resourceTypes: ["payment_method"], condition: null }] }],
+    } };
+    render(<AdminShellClient>Wiki</AdminShellClient>);
+    expect(screen.getByRole("link", { name: menu })).toBeInTheDocument();
+  });
+
   it.each(["/admin/monetization", "/admin/monetization/principal-groups"])("redirects a non-manager from %s", pathname => {
     mocks.pathname = pathname;
     mocks.state = general;
