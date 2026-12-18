@@ -5,6 +5,10 @@ import type { WikiDraftWikiStatus } from "@/gateways/wiki/draftWiki";
 type WikiDraftWikiListScope = "managed" | "my";
 
 export const adminQueryKeys = {
+  advertisement: {
+    principal: (account: string | null, actor: string, session: number) => ["admin", "advertisement", "principal", account, actor, session] as const,
+    groups: (account: string | null, actor: string, session: number) => ["admin", "advertisement", "groups", account, actor, session] as const,
+  },
   monetization: {
     principal: (account: string | null, actor: string, session: number) => ["admin", "monetization", "principal", account, actor, session] as const,
     groups: (account: string | null, actor: string, session: number) => ["admin", "monetization", "groups", account, actor, session] as const,

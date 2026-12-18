@@ -11,11 +11,12 @@ import { hasCardPermission } from "@/gateways/monetization/paymentCards";
 import { PaymentCardsPanel } from "./PaymentCardsPanel";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { getAccountIdentifierFromIdentity } from "@/gateways/account/accountIdentity";
-import { activateMonetization, canManageMonetization, fetchMonetizationGroups, saveMonetizationGroups } from "@/gateways/monetization/monetizationPrincipal";
+import { activateMonetization, fetchMonetizationGroups, saveMonetizationGroups } from "@/gateways/monetization/monetizationPrincipal";
 import { useAdmin } from "../AdminProvider";
 import { AdminSectionTabs } from "../AdminSectionTabs";
 import { adminSectionRoutes } from "../adminTypes";
 import { adminQueryKeys } from "../queryKeys";
+import { canShowMonetizationPrincipalGroupManagement } from "../principalGroupVisibility";
 import { usePrincipalAccess } from "../principal-groups/usePrincipalAccess";
 import { usePrincipalGroupEditor } from "../principal-groups/usePrincipalGroupEditor";
 import { MonetizationGroupPanel } from "./MonetizationGroupPanel";
@@ -53,15 +54,15 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
   const principal = useMonetizationPrincipal(currentIdentity, access.sessionVersion);
   const state = principal.data;
   const accountIdentifier = access.accountIdentifier ?? "";
-  const canManage = state?.status === "available"
-    && canManageMonetization(state.principal, accountIdentifier);
+  const canShowPrincipalGroups = state?.status === "available"
+    && canShowMonetizationPrincipalGroupManagement(state.principal, accountIdentifier);
   const canReadCards = state?.status === "available"
     && hasCardPermission(state.principal, accountIdentifier, "payment_method_read");
   const canReadBanks = state?.status === "available" && hasBankPermission(state.principal, accountIdentifier);
-  const activeTab = pathname === principalGroupsPath && canManage ? "principalGroups"
+  const activeTab = pathname === principalGroupsPath && canShowPrincipalGroups ? "principalGroups"
     : pathname === "/admin/monetization/bank-accounts" && canReadBanks ? "banks"
-    : canReadCards ? "cards" : canReadBanks ? "banks" : "principalGroups";
-  const showPrincipalGroups = canManage && activeTab === "principalGroups";
+    : canReadCards ? "cards" : canReadBanks ? "banks" : canShowPrincipalGroups ? "principalGroups" : null;
+  const showPrincipalGroups = activeTab === "principalGroups";
   const editor = usePrincipalGroupEditor({
     scope,
     queryKey: adminQueryKeys.monetization.groups(access.accountIdentifier, access.actorIdentifier, access.sessionVersion),
@@ -100,18 +101,18 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
   const tabs = [
     ...(canReadCards ? [{ id: "cards", label: cards.tab, href: adminSectionRoutes.monetization }] : []),
     ...(canReadBanks ? [{ id: "banks", label: bankAccountsDictionaries[locale].tab, href: "/admin/monetization/bank-accounts" }] : []),
-    ...(canManage ? [{ id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: principalGroupsPath }] : []),
+    ...(canShowPrincipalGroups ? [{ id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: principalGroupsPath }] : []),
   ];
   return (
     <section aria-label={admin.monetizationMenu} className="min-w-0 space-y-5">
-      {tabs.length > 0 ? (
+      {activeTab ? (
         <AdminSectionTabs
           label={admin.monetizationMenu}
           tabs={tabs}
           activeTab={activeTab}
         />
       ) : null}
-      {!canManage && editor.state.success ? <p role="status">{editor.state.success}</p> : null}
+      {!canShowPrincipalGroups && editor.state.success ? <p role="status">{editor.state.success}</p> : null}
       {canReadCards && activeTab === "cards" ? (
         <PaymentCardsPanel
           scope={paymentCardScope(currentIdentity)}

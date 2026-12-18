@@ -10,12 +10,14 @@ import {
   canManageWikiPrincipalGroups,
 } from "@/gateways/wiki/wikiPrincipal";
 import { getMonetizationPrincipal, canManageMonetization } from "@/gateways/monetization/monetizationPrincipal";
+import { getAdvertisementPrincipal, canManageAdvertisement } from "@/gateways/advertisement/advertisementPrincipal";
+import { canUseAdvertisement } from "@/gateways/advertisement/advertisementEligibility";
 import { useAdmin } from "../AdminProvider";
 import { adminQueryKeys } from "../queryKeys";
 import { getAdminActorIdentifier } from "../accountScope";
 
 export function usePrincipalAccess(
-  context: "account" | "wiki" | "site-management" | "monetization",
+  context: "account" | "wiki" | "site-management" | "monetization" | "advertisement",
 ) {
   const { currentIdentity, refreshIdentity } = useAdmin();
   const client = useQueryClient();
@@ -58,6 +60,13 @@ export function usePrincipalAccess(
     if (context === "account") return canManagePrincipalGroups(identity);
     if (context === "site-management")
       return canManageSiteManagementPrincipalGroups(identity);
+    if (context === "advertisement") {
+      const principal = await getAdvertisementPrincipal();
+      if (!isCurrent()) return null;
+      client.setQueryData(adminQueryKeys.advertisement.principal(accountIdentifier, actorIdentifier, sessionVersion), principal);
+      if (principal.status === "error") return null;
+      return canUseAdvertisement(identity) && principal.status === "available" && canManageAdvertisement(principal.principal, accountIdentifier ?? "");
+    }
     if (context === "monetization") {
       const principal = await getMonetizationPrincipal();
       if (!isCurrent()) return null;

@@ -1,12 +1,19 @@
 "use client";
 
+import { usePathname } from "next/navigation";
+import { AdminSectionTabs } from "../AdminSectionTabs";
+import { adminQueryKeys } from "../queryKeys";
+import { usePrincipalAccess } from "../principal-groups/usePrincipalAccess";
+import { usePrincipalGroupEditor } from "../principal-groups/usePrincipalGroupEditor";
+import { AdvertisementGroupPanel } from "./AdvertisementGroupPanel";
 import { useEffect, useRef, useState } from "react";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { canUseAdvertisement } from "@/gateways/advertisement/advertisementEligibility";
-import { activateAdvertisement } from "@/gateways/advertisement/advertisementPrincipal";
+import { activateAdvertisement, canManageAdvertisement, fetchAdvertisementGroups, saveAdvertisementGroups } from "@/gateways/advertisement/advertisementPrincipal";
 import { useAdmin } from "../AdminProvider";
 import { getAdminAccountScope } from "../accountScope";
 import { useAdvertisementPrincipal } from "./useAdvertisementPrincipal";
+import { canShowAdvertisementPrincipalGroupManagement } from "../principalGroupVisibility";
 
 export function AdvertisementClient() {
   const { currentIdentity, refreshIdentity, t } = useAdmin();
@@ -17,10 +24,12 @@ export function AdvertisementClient() {
   if (!identity || getAdminAccountScope(identity) !== getAdminAccountScope(currentIdentity)) return <p role="status">{t.advertisement.loading}</p>;
   if (!canUseAdvertisement(identity)) return <p role="alert">{t.advertisement.ineligible}</p>;
   const scope = JSON.stringify([getAdminAccountScope(identity), auth.sessionVersion]);
-  return <AdvertisementWorkspace key={scope} />;
+  return <AdvertisementWorkspace key={scope} scope={scope} />;
 }
 
-function AdvertisementWorkspace() {
+function AdvertisementWorkspace({ scope }: { scope: string }) {
+  const pathname = usePathname();
+  const access = usePrincipalAccess("advertisement");
   const { currentIdentity, t: admin } = useAdmin();
   const { sessionVersion } = useAuthStore();
   const t = admin.advertisement;
@@ -33,6 +42,20 @@ function AdvertisementWorkspace() {
     return () => { token.mounted = false; };
   }, []);
   const state = principal.data;
+  const accountIdentifier = access.accountIdentifier ?? "";
+  const showPrincipalGroups = state?.status === "available"
+    && canShowAdvertisementPrincipalGroupManagement(state.principal, accountIdentifier);
+  const groupsPath = "/admin/advertisement/principal-groups";
+  const isGroupsPath = pathname === groupsPath;
+  const editor = usePrincipalGroupEditor({
+    scope,
+    queryKey: adminQueryKeys.advertisement.groups(access.accountIdentifier, access.actorIdentifier, access.sessionVersion),
+    enabled: showPrincipalGroups,
+    fetchList: () => fetchAdvertisementGroups({ fallback: t.loadFailed }),
+    saveList: payload => saveAdvertisementGroups(payload, t.saveFailed),
+    refreshAccess: access.refreshAccess,
+    t: { ...admin.principalStatus, loadFailed: t.loadFailed, saveFailed: t.saveFailed, saved: t.saved },
+  });
   const activate = async () => {
     const token = operation.current;
     if (!token.mounted || token.busy || state?.status !== "missing") return;
@@ -56,8 +79,14 @@ function AdvertisementWorkspace() {
     <button type="button" className="mt-5 rounded-lg bg-brand-primary px-5 py-2.5 text-sm font-semibold text-on-primary disabled:cursor-not-allowed disabled:opacity-60" disabled={activating || principal.isFetching} onClick={activate}>{activating ? t.activating : t.activate}</button>
   </section>;
   if (state?.status !== "available") return null;
-  return <section aria-label={admin.advertisementMenu} className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
-    <p role={state.principal.status === "active" ? "status" : "alert"}>{state.principal.status === "active" ? t.active : t.stopped}</p>
-    <p className="mt-3 text-sm leading-7 text-text-muted">{t.description}</p>
+  return <section aria-label={admin.advertisementMenu} className="min-w-0 space-y-5">
+    {showPrincipalGroups ? <AdminSectionTabs label={admin.advertisementMenu} activeTab="principalGroups" tabs={[
+      { id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: groupsPath },
+    ]} /> : null}
+    {!showPrincipalGroups && editor.state.success ? <p role="status">{editor.state.success}</p> : null}
+    {showPrincipalGroups ? <AdvertisementGroupPanel editor={editor} t={admin} /> : <div className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
+      <p role={state.principal.status === "active" ? "status" : "alert"}>{state.principal.status === "active" ? t.active : t.stopped}</p>
+      <p className="mt-3 text-sm leading-7 text-text-muted">{isGroupsPath && state.principal.status === "active" && !canManageAdvertisement(state.principal, accountIdentifier) ? t.noPermission : t.description}</p>
+    </div>}
   </section>;
 }
