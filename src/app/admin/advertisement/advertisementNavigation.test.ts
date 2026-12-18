@@ -11,6 +11,9 @@ const identity: AuthenticatedIdentitySummary = {
 };
 describe("Advertisement navigation", () => {
   it("registers the client page and active section", () => {
+    expect(resolveAdminSection("/admin/advertisement/principal-groups")).toBe("advertisement");
+    expect(resolveAdminClientPage("/admin/advertisement/principal-groups")).toBe("advertisement");
+    expect(resolveAdminDestination(identity, "/admin/advertisement/principal-groups", { status: "missing" })).toBe("/admin/advertisement/principal-groups");
     expect(resolveAdminSection("/admin/advertisement")).toBe("advertisement");
     expect(resolveAdminClientPage("/admin/advertisement")).toBe("advertisement");
   });

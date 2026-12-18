@@ -1,5 +1,5 @@
 // Generated with openapi-zod-client@1.18.3 --export-schemas --api-client-name advertisementApi
-// Source: kpool09122/kpool-backend@de08a37b00869b49995f765c872b3c3b0ab58636
+// Source: kpool09122/kpool-backend@c830075d95c89857c6653c8ffa8c66b57ab9b6b6
 // doc/openapi/KPool.AdvertisementApi.openapi.yaml
 import { makeApi, Zodios, type ZodiosOptions } from "@zodios/core";
 import { z } from "zod";
@@ -21,6 +21,55 @@ const KPool_Common_ProblemDetails = z
     code: z.string(),
   })
   .partial()
+  .passthrough();
+const PrincipalGroupMember = z
+  .object({
+    principalIdentifier: KPool_Common_Uuid.uuid(),
+    identityIdentifier: KPool_Common_Uuid.uuid(),
+    identityName: z.string(),
+    email: z.string(),
+    status: z.enum(["active", "suspended", "forced_stop"]),
+  })
+  .passthrough();
+const PrincipalGroup = z
+  .object({
+    principalGroupIdentifier: KPool_Common_Uuid.uuid(),
+    accountIdentifier: KPool_Common_Uuid.uuid(),
+    name: z.string(),
+    description: z.string().nullable(),
+    roleIdentifiers: z.array(KPool_Common_Uuid),
+    isDefault: z.boolean(),
+    members: z.array(PrincipalGroupMember),
+  })
+  .passthrough();
+const PrincipalGroupMembersUpdate = z
+  .object({
+    principalGroupIdentifier: KPool_Common_Uuid.uuid(),
+    principalIdentifiers: z.array(KPool_Common_Uuid),
+  })
+  .passthrough();
+const PrincipalStatusUpdate = z
+  .object({
+    principalIdentifier: KPool_Common_Uuid.uuid(),
+    status: z.enum(["active", "suspended", "forced_stop"]),
+  })
+  .passthrough();
+const UpdatePrincipalGroupMembersRequest = z
+  .object({
+    principalGroups: z.array(PrincipalGroupMembersUpdate),
+    principalStatuses: z.array(PrincipalStatusUpdate),
+  })
+  .partial()
+  .passthrough();
+const UpdatedPrincipalGroup = z
+  .object({
+    principalGroupIdentifier: KPool_Common_Uuid.uuid(),
+    accountIdentifier: KPool_Common_Uuid.uuid(),
+    name: z.string(),
+    description: z.string().nullable(),
+    isDefault: z.boolean(),
+    memberCount: z.number().int(),
+  })
   .passthrough();
 const PrincipalConditionClause = z
   .object({
@@ -63,6 +112,12 @@ export const schemas = {
   KPool_Common_Uuid,
   PrincipalSummary,
   KPool_Common_ProblemDetails,
+  PrincipalGroupMember,
+  PrincipalGroup,
+  PrincipalGroupMembersUpdate,
+  PrincipalStatusUpdate,
+  UpdatePrincipalGroupMembersRequest,
+  UpdatedPrincipalGroup,
   PrincipalConditionClause,
   PrincipalPolicyStatement,
   PrincipalPolicySummary,
@@ -96,6 +151,157 @@ const endpoints = makeApi([
       },
       {
         status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/members",
+    alias: "PrincipalManagementOperations_listMembers",
+    description: `List enrolled Advertisement Principals in the current effective Account ordered by identifier, including suspended and forced-stop candidates. Unenrolled identities are excluded. Requires principal_group_manage permission and active direct membership in a corporation Account and an active executing Principal. Selection follows effective Account switching and cannot reuse the original Account&#x27;s permissions. No data is created by this read.`,
+    requestFormat: "json",
+    response: z
+      .object({ members: z.array(PrincipalGroupMember) })
+      .passthrough(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 404,
+        description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/principal-groups",
+    alias: "PrincipalManagementOperations_listPrincipalGroups",
+    description: `List the current effective Account&#x27;s groups in created-at/identifier order, including Owners and Default groups. Members and roles are ordered by identifier and scoped to the Account (system roles are included). Requires active corporation Account, direct Account membership and active Advertisement Principal and principal_group_manage permission. No arbitrary Account or Principal selection is accepted. Does not create authorization data. Empty collections are arrays.`,
+    requestFormat: "json",
+    response: z
+      .object({ principalGroups: z.array(PrincipalGroup) })
+      .passthrough(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 404,
+        description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "patch",
+    path: "/principal-groups/members",
+    alias: "PrincipalManagementOperations_updatePrincipalGroupMembers",
+    description: `Atomically replace only specified groups&#x27; memberships and specified Principals&#x27; statuses in the effective Account. Omitted groups and statuses are preserved. Requires fresh principal_group_manage permission and active reachable operator. Rejects foreign/missing targets with 404 and duplicate identifiers with 422. forced_stop transitions are forbidden (409), but resending the current status is allowed. Validates the complete proposed state before saving: at least one reachable active Owner-role Principal with effective management permission and no overriding Deny must remain. A successor may be granted management while the previous manager is removed/suspended in the same update. Last-manager loss returns 409 with code last_active_manager; forbidden status changes return 409 with code principal_status_change_forbidden. Does not edit roles, policies or other services.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: UpdatePrincipalGroupMembersRequest,
+      },
+    ],
+    response: z
+      .object({
+        principalGroups: z.array(UpdatedPrincipalGroup),
+        principalStatuses: z.array(PrincipalStatusUpdate),
+      })
+      .passthrough(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 404,
+        description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 409,
+        description: `The request conflicts with the current state of the server.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
         description: `Client error`,
         schema: KPool_Common_ProblemDetails,
       },

@@ -404,7 +404,14 @@ const ja = {
       "ineligible": "有効な法人アカウントの利用者のみ利用を開始できます。",
       "error": "広告機能の利用状態を取得できませんでした。",
       "activationFailed": "広告機能の利用を開始できませんでした。",
-      "retry": "再取得"
+      "retry": "再取得",
+      "overview": "概要",
+      "noPermission": "権限管理を利用する権限がありません。",
+      "members": "有効化済みメンバー",
+      "empty": "有効化済みメンバーがいません。",
+      "loadFailed": "権限管理情報を取得できませんでした。",
+      "saveFailed": "変更を保存できませんでした。",
+      "saved": "変更を保存しました。"
     },
     monetizationMenu: "支払い・受け取り設定",
     monetization: {
@@ -2077,7 +2084,14 @@ const en: typeof ja = {
       "ineligible": "Only users of active corporation accounts can enable advertising.",
       "error": "Could not load advertising status.",
       "activationFailed": "Could not enable advertising.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "overview": "Overview",
+      "noPermission": "You do not have permission to manage access.",
+      "members": "Enrolled members",
+      "empty": "No enrolled members.",
+      "loadFailed": "Could not load permission management data.",
+      "saveFailed": "Could not save changes.",
+      "saved": "Changes saved."
     },
     monetizationMenu: "Payments and payouts",
     monetization: {
@@ -3751,7 +3765,14 @@ const ko: typeof ja = {
       "ineligible": "활성 법인 계정의 사용자만 이용을 시작할 수 있습니다.",
       "error": "광고 이용 상태를 불러오지 못했습니다.",
       "activationFailed": "광고 기능 이용을 시작하지 못했습니다.",
-      "retry": "다시 불러오기"
+      "retry": "다시 불러오기",
+      "overview": "개요",
+      "noPermission": "권한 관리 권한이 없습니다.",
+      "members": "활성화된 멤버",
+      "empty": "활성화된 멤버가 없습니다.",
+      "loadFailed": "권한 관리 정보를 불러오지 못했습니다.",
+      "saveFailed": "변경 사항을 저장하지 못했습니다.",
+      "saved": "변경 사항을 저장했습니다."
     },
     monetizationMenu: "결제·수취 설정",
     monetization: {
