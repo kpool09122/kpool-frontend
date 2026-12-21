@@ -19,6 +19,16 @@ const KPool_Common_ProblemDetails = z
   })
   .partial()
   .passthrough();
+const UploadImageRequest = z
+  .object({ base64EncodedImage: z.string().max(13981016) })
+  .passthrough();
+const UploadedImage = z
+  .object({
+    imageIdentifier: KPool_Common_Uuid.uuid(),
+    imageUrl: z.string(),
+    uploadedAt: z.string().datetime({ offset: true }),
+  })
+  .passthrough();
 const PrincipalGroupMember = z
   .object({
     principalIdentifier: KPool_Common_Uuid.uuid(),
@@ -79,9 +89,14 @@ const PrincipalPolicyStatement = z
   .object({
     effect: z.enum(["allow", "deny"]),
     actions: z.array(
-      z.enum(["principal_group_read", "principal_group_manage"])
+      z.enum([
+        "principal_group_read",
+        "principal_group_manage",
+        "image_read",
+        "image_upload",
+      ])
     ),
-    resourceTypes: z.array(z.literal("principal_group")),
+    resourceTypes: z.array(z.enum(["principal_group", "image"])),
     condition: z
       .object({ clauses: z.array(PrincipalConditionClause) })
       .passthrough()
@@ -110,6 +125,8 @@ export const schemas = {
   KPool_Common_Uuid,
   PrincipalSummary,
   KPool_Common_ProblemDetails,
+  UploadImageRequest,
+  UploadedImage,
   PrincipalGroupMember,
   PrincipalGroup,
   PrincipalGroupMembersUpdate,
@@ -128,7 +145,7 @@ const endpoints = makeApi([
     method: "post",
     path: "/activation",
     alias: "ActivationOperations_activateAdvertisement",
-    description: `Explicitly enable Advertisement for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires an active corporation Account and active direct membership. All members join Default with General; Account Owners also join Owners with Owner. Duplicate enrollment returns 409 without restoring status or permissions. Does not register an advertiser, review documents, register cards or authorize ad publication.`,
+    description: `Explicitly enable Advertisement for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires an active corporation Account and active direct membership. All members join Default with General; Account Owners also join Owners with Owner and Administrator with Administrator (image read/upload). All activations prepare the Administrator group but do not add general members to it. Duplicate enrollment returns 409 without restoring status or permissions. Does not register an advertiser, review documents, register cards or authorize ad publication.`,
     requestFormat: "json",
     response: PrincipalSummary,
     errors: [
@@ -149,6 +166,169 @@ const endpoints = makeApi([
       },
       {
         status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "post",
+    path: "/images",
+    alias: "ImageOperations_uploadImage",
+    description: `Upload one new owned image. Requires active direct corporation membership, active Advertisement Principal and image_upload. Account and uploader are resolved by the server. Administrator alone initially receives image grants; Owners/Default alone cannot upload. Registration does not request ad publication or review. Storage/DB failures clean up the upload and roll back persistence.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: z
+          .object({ base64EncodedImage: z.string().max(13981016) })
+          .passthrough(),
+      },
+    ],
+    response: UploadedImage,
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/images",
+    alias: "ImageOperations_listImages",
+    description: `List the current corporation&#x27;s images by uploadedAt and then imageIdentifier, both descending. Includes uploads by other members of the same corporation. Each request requires image_read permission and active account membership.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "cursor",
+        type: "Query",
+        schema: z.string().max(2048).nullish(),
+      },
+      {
+        name: "perPage",
+        type: "Query",
+        schema: z.number().int().gte(1).lte(100).nullish(),
+      },
+    ],
+    response: z
+      .object({
+        images: z.array(UploadedImage),
+        nextCursor: z.string().nullable(),
+      })
+      .passthrough(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/images/:imageIdentifier",
+    alias: "ImageOperations_getImage",
+    description: `Return private WebP bytes only after fresh image_read authorization in the effective Account. Foreign or missing image identifiers return 404. No public URL, signed URL or cached shared response is issued.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "imageIdentifier",
+        type: "Path",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: z.void(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 404,
+        description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
         description: `Client error`,
         schema: KPool_Common_ProblemDetails,
       },
@@ -215,7 +395,7 @@ const endpoints = makeApi([
     method: "get",
     path: "/principal-groups",
     alias: "PrincipalManagementOperations_listPrincipalGroups",
-    description: `List the current effective Account&#x27;s groups in created-at/identifier order, including Owners and Default groups. Members and roles are ordered by identifier and scoped to the Account (system roles are included). Requires active corporation Account, direct Account membership and active Advertisement Principal and principal_group_manage permission. No arbitrary Account or Principal selection is accepted. Does not create authorization data. Empty collections are arrays.`,
+    description: `List the current effective Account&#x27;s groups in created-at/identifier order, including Owners, Default and Administrator groups. Members and roles are ordered by identifier and scoped to the Account (system roles are included). Requires active corporation Account, direct Account membership and active Advertisement Principal and principal_group_manage permission. No arbitrary Account or Principal selection is accepted. Does not create authorization data. Empty collections are arrays.`,
     requestFormat: "json",
     response: z
       .object({ principalGroups: z.array(PrincipalGroup) })
