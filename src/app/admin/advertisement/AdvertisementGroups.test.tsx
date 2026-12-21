@@ -7,7 +7,7 @@ import type { AuthenticatedIdentitySummary } from "@/gateways/identity/identityA
 import { AdvertisementClient } from "./AdvertisementClient";
 const id = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
-const paths = { root: "/admin/advertisement", groups: "/admin/advertisement/principal-groups" };
+const paths = { root: "/admin/advertisement", images: "/admin/advertisement/images", groups: "/admin/advertisement/principal-groups" };
 const api = vi.hoisted(() => ({ pathname: "", principal: vi.fn(), activate: vi.fn(), groups: vi.fn(), save: vi.fn(), refresh: vi.fn(), identity: null as unknown as AuthenticatedIdentitySummary }));
 vi.mock("next/navigation", async load => ({
  ...await load<typeof import("next/navigation")>(),
@@ -15,6 +15,9 @@ vi.mock("next/navigation", async load => ({
  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("../AdminProvider", () => ({ useAdmin: () => ({ currentIdentity: api.identity, refreshIdentity: api.refresh, t: dictionaries.ja.admin }) }));
+vi.mock("@/gateways/advertisement/advertisementImages", () => ({
+ fetchAdvertisementImages: async () => ({ images: [], nextCursor: null }),
+}));
 vi.mock("@/gateways/advertisement/advertisementPrincipal", async load => ({ ...await load<typeof import("@/gateways/advertisement/advertisementPrincipal")>(), getAdvertisementPrincipal: api.principal, activateAdvertisement: api.activate, fetchAdvertisementGroups: api.groups, saveAdvertisementGroups: api.save }));
 const snapshot = { status: "available" as const, principal: { principalIdentifier: id, identityIdentifier: id, status: "active" as const, accountPrincipalCount: 2, policies: [{ policyIdentifier: id, name: "Owner", statements: [{ effect: "allow" as const, actions: ["principal_group_manage" as const], resourceTypes: ["principal_group" as const], condition: null }] }] } };
 const users = [id, other].map((principalIdentifier, index) => ({ principalIdentifier, identityIdentifier: principalIdentifier, identityName: index ? "Successor" : "Original", email: `${index}@example.test`, status: "active" as const }));
@@ -40,6 +43,32 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("Advertisement settings", () => {
+ it.each([
+  [paths.root, paths.images],
+  [paths.images, paths.images],
+  [paths.groups, paths.groups],
+ ])("orders images before permissions and selects the correct panel at %s", async (pathname, selected) => {
+  api.pathname = pathname;
+  const imagePolicy = { policyIdentifier: other, name: "Administrator", statements: [
+   { effect: "allow", actions: ["image_read", "image_upload"], resourceTypes: ["image"], condition: null },
+  ] };
+  api.principal.mockResolvedValue({
+   ...snapshot,
+   principal: { ...snapshot.principal, policies: [...snapshot.principal.policies, imagePolicy] },
+  });
+  renderPage();
+  const tabs = await screen.findAllByRole("tab");
+  expect(tabs.map(tab => tab.textContent)).toEqual([
+   dictionaries.ja.admin.advertisement.images.tab, dictionaries.ja.admin.wikiPrincipalGroupManagementTab,
+  ]);
+  expect(screen.getByRole("tab", { selected: true })).toHaveAttribute("href", selected);
+  if (selected === paths.images) {
+   expect(await screen.findByText(dictionaries.ja.admin.advertisement.images.empty)).toBeVisible();
+   expect(api.groups).not.toHaveBeenCalled();
+  } else {
+   expect(await screen.findByText("Successor")).toBeVisible();
+  }
+ });
  it.each([paths.root, paths.groups])("opens with the user permissions tab selected at %s", async pathname => {
   api.pathname = pathname;
   renderPage();

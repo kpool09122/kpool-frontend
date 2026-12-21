@@ -47,10 +47,15 @@ function AdvertisementWorkspace({ scope }: { scope: string }) {
   const showPrincipalGroups = state?.status === "available"
     && canShowAdvertisementPrincipalGroupManagement(state.principal, accountIdentifier);
   const showImages = state?.status === "available" && hasAdvertisementPermission(state.principal, accountIdentifier, "image_read", "image");
+  const imagesPath = "/admin/advertisement/images";
   const groupsPath = "/admin/advertisement/principal-groups";
+  const tabs = [
+    ...(showImages ? [{ id: "images", label: t.images.tab, href: imagesPath }] : []),
+    ...(showPrincipalGroups ? [{ id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: groupsPath }] : []),
+  ];
   const isGroupsPath = pathname === groupsPath;
-  const isImagesPath = pathname === "/admin/advertisement/images";
-  const showImagePanel = isImagesPath || (!showPrincipalGroups && showImages);
+  const activeTab = pathname === imagesPath ? "images" : (tabs.find(tab => tab.href === pathname) ?? tabs[0])?.id;
+  const showImagePanel = activeTab === "images";
   const editor = usePrincipalGroupEditor({
     scope,
     queryKey: adminQueryKeys.advertisement.groups(access.accountIdentifier, access.actorIdentifier, access.sessionVersion),
@@ -84,10 +89,7 @@ function AdvertisementWorkspace({ scope }: { scope: string }) {
   </section>;
   if (state?.status !== "available") return null;
   return <section aria-label={admin.advertisementMenu} className="min-w-0 space-y-5">
-    {showPrincipalGroups || showImages ? <AdminSectionTabs label={admin.advertisementMenu} activeTab={showImagePanel ? "images" : "principalGroups"} tabs={[
-      ...(showPrincipalGroups ? [{ id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: groupsPath }] : []),
-      ...(showImages ? [{ id: "images", label: t.images.tab, href: "/admin/advertisement/images" }] : []),
-    ]} /> : null}
+    {tabs.length > 0 ? <AdminSectionTabs label={admin.advertisementMenu} activeTab={activeTab} tabs={tabs} /> : null}
     {!showPrincipalGroups && editor.state.success ? <p role="status">{editor.state.success}</p> : null}
     {showImagePanel ? (showImages ? <AdvertisementImagesPanel key={`${scope}:${hasAdvertisementPermission(state.principal, accountIdentifier, "image_upload", "image")}`} scope={scope} canUpload={hasAdvertisementPermission(state.principal, accountIdentifier, "image_upload", "image")} /> : <p role="alert">{t.images.forbidden}</p>) : showPrincipalGroups ? <AdvertisementGroupPanel editor={editor} t={admin} /> : <div className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
       <p role={state.principal.status === "active" ? "status" : "alert"}>{state.principal.status === "active" ? t.active : t.stopped}</p>
