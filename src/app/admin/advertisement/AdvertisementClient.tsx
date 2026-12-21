@@ -5,11 +5,12 @@ import { AdminSectionTabs } from "../AdminSectionTabs";
 import { adminQueryKeys } from "../queryKeys";
 import { usePrincipalAccess } from "../principal-groups/usePrincipalAccess";
 import { usePrincipalGroupEditor } from "../principal-groups/usePrincipalGroupEditor";
+import { AdvertisementImagesPanel } from "./AdvertisementImagesPanel";
 import { AdvertisementGroupPanel } from "./AdvertisementGroupPanel";
 import { useEffect, useRef, useState } from "react";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { canUseAdvertisement } from "@/gateways/advertisement/advertisementEligibility";
-import { activateAdvertisement, canManageAdvertisement, fetchAdvertisementGroups, saveAdvertisementGroups } from "@/gateways/advertisement/advertisementPrincipal";
+import { activateAdvertisement, canManageAdvertisement, hasAdvertisementPermission, fetchAdvertisementGroups, saveAdvertisementGroups } from "@/gateways/advertisement/advertisementPrincipal";
 import { useAdmin } from "../AdminProvider";
 import { getAdminAccountScope } from "../accountScope";
 import { useAdvertisementPrincipal } from "./useAdvertisementPrincipal";
@@ -45,12 +46,20 @@ function AdvertisementWorkspace({ scope }: { scope: string }) {
   const accountIdentifier = access.accountIdentifier ?? "";
   const showPrincipalGroups = state?.status === "available"
     && canShowAdvertisementPrincipalGroupManagement(state.principal, accountIdentifier);
+  const showImages = state?.status === "available" && hasAdvertisementPermission(state.principal, accountIdentifier, "image_read", "image");
+  const imagesPath = "/admin/advertisement/images";
   const groupsPath = "/admin/advertisement/principal-groups";
+  const tabs = [
+    ...(showImages ? [{ id: "images", label: t.images.tab, href: imagesPath }] : []),
+    ...(showPrincipalGroups ? [{ id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: groupsPath }] : []),
+  ];
   const isGroupsPath = pathname === groupsPath;
+  const activeTab = pathname === imagesPath ? "images" : (tabs.find(tab => tab.href === pathname) ?? tabs[0])?.id;
+  const showImagePanel = activeTab === "images";
   const editor = usePrincipalGroupEditor({
     scope,
     queryKey: adminQueryKeys.advertisement.groups(access.accountIdentifier, access.actorIdentifier, access.sessionVersion),
-    enabled: showPrincipalGroups,
+    enabled: showPrincipalGroups && !showImagePanel,
     fetchList: () => fetchAdvertisementGroups({ fallback: t.loadFailed }),
     saveList: payload => saveAdvertisementGroups(payload, t.saveFailed),
     refreshAccess: access.refreshAccess,
@@ -80,11 +89,9 @@ function AdvertisementWorkspace({ scope }: { scope: string }) {
   </section>;
   if (state?.status !== "available") return null;
   return <section aria-label={admin.advertisementMenu} className="min-w-0 space-y-5">
-    {showPrincipalGroups ? <AdminSectionTabs label={admin.advertisementMenu} activeTab="principalGroups" tabs={[
-      { id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: groupsPath },
-    ]} /> : null}
+    {tabs.length > 0 ? <AdminSectionTabs label={admin.advertisementMenu} activeTab={activeTab} tabs={tabs} /> : null}
     {!showPrincipalGroups && editor.state.success ? <p role="status">{editor.state.success}</p> : null}
-    {showPrincipalGroups ? <AdvertisementGroupPanel editor={editor} t={admin} /> : <div className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
+    {showImagePanel ? (showImages ? <AdvertisementImagesPanel key={`${scope}:${hasAdvertisementPermission(state.principal, accountIdentifier, "image_upload", "image")}`} scope={scope} canUpload={hasAdvertisementPermission(state.principal, accountIdentifier, "image_upload", "image")} /> : <p role="alert">{t.images.forbidden}</p>) : showPrincipalGroups ? <AdvertisementGroupPanel editor={editor} t={admin} /> : <div className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
       <p role={state.principal.status === "active" ? "status" : "alert"}>{state.principal.status === "active" ? t.active : t.stopped}</p>
       <p className="mt-3 text-sm leading-7 text-text-muted">{isGroupsPath && state.principal.status === "active" && !canManageAdvertisement(state.principal, accountIdentifier) ? t.noPermission : t.description}</p>
     </div>}

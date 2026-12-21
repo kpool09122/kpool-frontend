@@ -22,9 +22,9 @@ export const getAdvertisementApiBaseUrl = () => {
   return base ? base.endsWith("/api/v1/advertisement") ? base : `${base}/api/v1/advertisement` : null;
 };
 
-export const canManageAdvertisement = (principal: AdvertisementPrincipal, accountIdentifier: string) => {
+export const hasAdvertisementPermission = (principal: AdvertisementPrincipal, accountIdentifier: string, action: "principal_group_manage" | "image_read" | "image_upload", resource: "principal_group" | "image") => {
   const matches = principal.policies.flatMap(policy => policy.statements).filter(statement => {
-    if (!statement.actions.includes("principal_group_manage") || !statement.resourceTypes.includes("principal_group")) return false;
+    if (!statement.actions.includes(action) || !statement.resourceTypes.includes(resource)) return false;
     return (statement.condition?.clauses ?? []).every(clause => {
       if (clause.field !== "resource:accountId") return false;
       // Match the backend's strict scalar equality versus collection membership.
@@ -36,6 +36,8 @@ export const canManageAdvertisement = (principal: AdvertisementPrincipal, accoun
   });
   return principal.status === "active" && matches.some(statement => statement.effect === "allow") && !matches.some(statement => statement.effect === "deny");
 };
+
+export const canManageAdvertisement = (principal: AdvertisementPrincipal, accountIdentifier: string) => hasAdvertisementPermission(principal, accountIdentifier, "principal_group_manage", "principal_group");
 
 export const getAdvertisementPrincipal = async ({ fetchAdapter = browserApiFetch, signal }: { fetchAdapter?: typeof fetch; signal?: AbortSignal } = {}): Promise<AdvertisementState> => {
   try {

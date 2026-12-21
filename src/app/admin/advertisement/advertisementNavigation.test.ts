@@ -17,6 +17,13 @@ describe("Advertisement navigation", () => {
     expect(resolveAdminSection("/admin/advertisement")).toBe("advertisement");
     expect(resolveAdminClientPage("/admin/advertisement")).toBe("advertisement");
   });
+  it("keeps image-only Principals in the sidebar and resolves their image route", () => {
+    const principal = { principalIdentifier: "principal", identityIdentifier: "actor", status: "active" as const, policies: [{ policyIdentifier: "image-policy", name: "Administrator", statements: [{ effect: "allow" as const, actions: ["image_read" as const], resourceTypes: ["image" as const], condition: null }] }] };
+    expect(getAdminNavigation(identity, { status: "missing" }, { advertisementState: { status: "available", principal } }).some(item => item.section === "advertisement")).toBe(true);
+    expect(resolveAdminSection("/admin/advertisement/images")).toBe("advertisement");
+    expect(resolveAdminClientPage("/admin/advertisement/images")).toBe("advertisement");
+    expect(resolveAdminDestination(identity, "/admin/advertisement/images", { status: "missing" })).toBe("/admin/advertisement/images");
+  });
   it("places advertising immediately before account settings and after site management", () => {
     const sections = getAdminNavigation(identity, { status: "missing" }).map(item => item.section);
     expect(sections).toContain("siteManagement");
