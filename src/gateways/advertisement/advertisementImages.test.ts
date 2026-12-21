@@ -1,0 +1,62 @@
+import { describe, expect, it, vi } from "vitest";
+import { fetchAdvertisementImages, uploadAdvertisementImage, fetchAdvertisementImageBlob, readAdvertisementFile, validateAdvertisementFile } from "./advertisementImages";
+import { hasAdvertisementPermission, type AdvertisementPrincipal } from "./advertisementPrincipal";
+const id = "11111111-1111-4111-8111-111111111111";
+const image = { imageIdentifier: id, imageUrl: "https://evil.test/track", uploadedAt: "2026-12-21T01:00:00Z" };
+describe("Advertisement images gateway", () => {
+  it("reads a schema-validated cursor page using same-origin credentials and cancellation", async () => {
+    const fetchAdapter = vi.fn().mockResolvedValue(Response.json({ images: [image], nextCursor: "next" }));
+    const signal = new AbortController().signal;
+    expect(await fetchAdvertisementImages({ cursor: "a+b=", signal, fetchAdapter })).toEqual({ images: [image], nextCursor: "next" });
+    expect(fetchAdapter).toHaveBeenCalledWith("/api/advertisement/images?perPage=24&cursor=a%2Bb%3D", expect.objectContaining({ signal, credentials: "include", cache: "no-store" }));
+  });
+  it("uploads only base64, not account, author, license or source metadata", async () => {
+    const fetchAdapter = vi.fn().mockResolvedValue(Response.json(image, { status: 201 }));
+    expect(await uploadAdvertisementImage("aGVsbG8=", { fetchAdapter })).toEqual({ ok: true, image });
+    expect(fetchAdapter).toHaveBeenCalledWith("/api/advertisement/images", expect.objectContaining({ method: "POST", credentials: "include", body: JSON.stringify({ base64EncodedImage: "aGVsbG8=" }) }));
+  });
+  it.each([401, 403, 419, 422, 429, 500])("retains upload status %s without internal errors", async status => {
+    const fetchAdapter = vi.fn().mockResolvedValue(Response.json({ message: "SQL secret" }, { status }));
+    expect(await uploadAdvertisementImage("YWJj", { fetchAdapter })).toEqual({ ok: false, status });
+    await expect(fetchAdvertisementImages({ fetchAdapter })).rejects.toMatchObject({ status });
+  });
+  it("fails closed on invalid JSON/schema and network errors", async () => {
+    for (const response of [Response.json({ images: [{}], nextCursor: null }), new Response("not json")]) {
+      await expect(fetchAdvertisementImages({ fetchAdapter: vi.fn().mockResolvedValue(response) })).rejects.toMatchObject({ status: 502 });
+    }
+    expect(await uploadAdvertisementImage("YWJj", { fetchAdapter: vi.fn().mockRejectedValue(new Error("secret")) })).toEqual({ ok: false, status: 502 });
+    expect(await uploadAdvertisementImage("YWJj", { fetchAdapter: vi.fn().mockResolvedValue(Response.json({})) })).toEqual({ ok: false, status: 502 });
+  });
+  it("fetches private bytes by validated identifier, never the supplied external image URL", async () => {
+    const fetchAdapter = vi.fn().mockResolvedValue(new Response("bytes", { headers: { "content-type": "image/webp" } }));
+    const blob = await fetchAdvertisementImageBlob(id, new AbortController().signal, fetchAdapter);
+    expect(blob?.type).toBe("image/webp");
+    expect(fetchAdapter.mock.calls[0][0]).toBe(`/api/advertisement/images/${id}`);
+    expect(await fetchAdvertisementImageBlob("../foreign", undefined, fetchAdapter)).toBeNull();
+    expect(fetchAdapter).toHaveBeenCalledTimes(1);
+    expect(await fetchAdvertisementImageBlob(id, undefined, vi.fn().mockResolvedValue(new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } })))).toBeNull();
+  });
+  it("validates supported input formats and 10 MiB without resizing", async () => {
+    expect(validateAdvertisementFile(new File(["x"], "x.png", { type: "image/png" }))).toBe(true);
+    expect(validateAdvertisementFile(new File(["x"], "x.svg", { type: "image/svg+xml" }))).toBe(false);
+    expect(validateAdvertisementFile(new File([], "empty.png", { type: "image/png" }))).toBe(false);
+    expect(validateAdvertisementFile({ size: 10485761, type: "image/png" } as File)).toBe(false);
+    expect(await readAdvertisementFile(new File(["abc"], "x.png", { type: "image/png" }))).toBe("YWJj");
+  });
+});
+describe("image policies", () => {
+  const principal = (statements: unknown[], status = "active") => ({ status, policies: [{ statements }] }) as AdvertisementPrincipal;
+  const allow = { effect: "allow", actions: ["image_read"], resourceTypes: ["image"], condition: null };
+  it("does not infer image permissions from Owners or group management", () => {
+    expect(hasAdvertisementPermission(principal([{ ...allow, actions: ["principal_group_manage"] }]), id, "image_read", "image")).toBe(false);
+    expect(hasAdvertisementPermission(principal([allow]), id, "image_read", "image")).toBe(true);
+    expect(hasAdvertisementPermission(principal([allow]), id, "image_upload", "image")).toBe(false);
+    expect(hasAdvertisementPermission(principal([allow], "suspended"), id, "image_read", "image")).toBe(false);
+    expect(hasAdvertisementPermission(principal([allow, { ...allow, effect: "deny" }]), id, "image_read", "image")).toBe(false);
+  });
+  it.each([
+    ["eq", id, true], ["eq", [id], false], ["ne", "foreign", true], ["in", [id], true], ["not_in", [id], false], ["eq", "{accountId}", false],
+  ])("evaluates scoped %s %j", (operator, value, expected) => {
+    expect(hasAdvertisementPermission(principal([{ ...allow, condition: { clauses: [{ field: "resource:accountId", operator, value }] } }]), id, "image_read", "image")).toBe(expected);
+  });
+});

@@ -23,6 +23,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("Advertisement activation", () => {
+  it("shows images for an image-read policy without group-management permission", async () => {
+    api.principal.mockResolvedValue({ ...snapshot, principal: { ...snapshot.principal, policies: [{ policyIdentifier: id, name: "Administrator", statements: [{ effect: "allow", actions: ["image_read", "image_upload"], resourceTypes: ["image"], condition: null }] }] } });
+    renderPage();
+    expect(await screen.findByRole("tab", { name: "画像アップロード" })).toHaveAttribute("href", "/admin/advertisement/images");
+  });
   it.each([201, 409])("activates explicitly, prevents duplicate requests, and refetches on %s", async status => {
     let finish!: (value: unknown) => void;
     api.activate.mockImplementation(() => new Promise(resolve => { finish = resolve; }));

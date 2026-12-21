@@ -1,5 +1,5 @@
 import { canUseAdvertisement } from "@/gateways/advertisement/advertisementEligibility";
-import type { AdvertisementState } from "@/gateways/advertisement/advertisementPrincipal";
+import { hasAdvertisementPermission, type AdvertisementState } from "@/gateways/advertisement/advertisementPrincipal";
 import { getAccountIdentifierFromIdentity } from "@/gateways/account/accountIdentity";
 import { hasAccountPolicy } from "@/gateways/account/accountPolicy";
 import { isAccountActive, type AuthenticatedIdentitySummary } from "@/gateways/identity/identityApi";
@@ -35,7 +35,8 @@ export function getAdminNavigation(
   const advertisementAvailable = advertisementState === undefined
     || advertisementState?.status === "missing"
     || (advertisementState?.status === "available"
-      && canShowAdvertisementPrincipalGroupManagement(advertisementState.principal, accountIdentifier));
+      && (canShowAdvertisementPrincipalGroupManagement(advertisementState.principal, accountIdentifier)
+        || hasAdvertisementPermission(advertisementState.principal, accountIdentifier, "image_read", "image")));
   const monetizationAvailable = monetizationState === undefined
     || monetizationState?.status === "missing"
     || (monetizationState?.status === "available"

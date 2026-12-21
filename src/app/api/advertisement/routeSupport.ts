@@ -20,17 +20,17 @@ export const forwardedHeaders = (request: NextRequest): Record<string, string> =
   ...(request.headers.get("accept-language") ? { "Accept-Language": request.headers.get("accept-language")! } : {}),
   ...getCsrfForwardHeaders(request.headers),
 });
-const withCookies = (response: NextResponse, upstream: Response) => {
+export const withCookies = (response: NextResponse, upstream: Response) => {
   for (const cookie of upstream.headers.getSetCookie()) response.headers.append("Set-Cookie", cookie);
   return response;
 };
-export const forwardAdvertisement = async (request: NextRequest, path: string, schema: z.ZodType, method: "GET" | "POST" = "GET") => {
+export const forwardAdvertisement = async (request: NextRequest, path: string, schema: z.ZodType, method: "GET" | "POST" = "GET", body?: unknown) => {
   const rejected = validateSession(request, method !== "GET");
   if (rejected) return rejected;
   const base = getAdvertisementApiBaseUrl();
   if (!base) return json({ message: advertisementUnavailable }, 503);
   try {
-    const upstream = await fetch(`${base}${path}`, { method, headers: forwardedHeaders(request), cache: "no-store", redirect: "manual" });
+    const upstream = await fetch(`${base}${path}`, { method, headers: { ...forwardedHeaders(request), ...(body ? { "Content-Type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), cache: "no-store", redirect: "manual" });
     const payload = await readApiErrorBody(upstream);
     if (!upstream.ok) {
       // Only machine-readable, public conflicts survive this boundary. No debug message/trace.

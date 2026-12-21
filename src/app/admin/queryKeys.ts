@@ -6,6 +6,7 @@ type WikiDraftWikiListScope = "managed" | "my";
 
 export const adminQueryKeys = {
   advertisement: {
+    images: (scope: string) => ["admin", "advertisement", "images", scope] as const,
     principal: (account: string | null, actor: string, session: number) => ["admin", "advertisement", "principal", account, actor, session] as const,
     groups: (account: string | null, actor: string, session: number) => ["admin", "advertisement", "groups", account, actor, session] as const,
   },

@@ -1,0 +1,66 @@
+import { expect, test, type Page } from "./fixtures";
+import { dictionaries } from "../../src/i18n/dictionaries";
+import type { Locale } from "../../src/i18n/locales";
+const actor = "11111111-1111-1111-1111-111111111111";
+const account = "22222222-2222-2222-2222-222222222222";
+const id = "33333333-3333-3333-3333-333333333333";
+const identity = { identityIdentifier: actor, identityName: "member", email: "member@example.com", language: "ja", accountIdentifier: account, accountPrincipalIdentifier: id, accountPrincipalStatus: "active", accountIdentityCount: 2, accountType: "corporation", accountPolicies: [], siteManagementPrincipalStatus: "active", siteManagementPolicies: [], account: { accountIdentifier: account, name: "Member Account", email: "member@example.com", status: "active", type: "corporation", accountCategory: "general", phone: null, address: null }, originalAccount: null, delegationIdentifier: null, switchableAccounts: [] };
+const principal = (actions = ["image_read", "image_upload"]) => ({ principalIdentifier: id, identityIdentifier: actor, status: "active", accountPrincipalCount: 2, policies: [{ policyIdentifier: id, name: "Administrator", statements: [{ effect: "allow", actions, resourceTypes: [actions.includes("principal_group_manage") ? "principal_group" : "image"], condition: null }] }] });
+const image = { imageIdentifier: id, imageUrl: "https://untrusted.example/never-request", uploadedAt: "2026-12-21T00:00:00Z" };
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0X8AAAAASUVORK5CYII=", "base64");
+const webp = Buffer.from("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=", "base64");
+async function prepare(page: Page, locale: Locale) {
+  await page.context().addCookies([
+    ...[["kpool-mock-account-policy", "update"], ["kpool-mock-account-status", "active"], ["kpool-locale", locale], ["XSRF-TOKEN", "fixture-csrf"]].map(([name, value]) => ({ name, value, domain: "127.0.0.1", path: "/" })),
+  ]);
+  await page.route("**/api/identity/auth/me", route => route.fulfill({ json: { ...identity, language: locale } }));
+}
+for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280, 390]) test(`${locale} ${width}px: activation, image upload retry, authoritative list and private thumbnail`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 900 }); await prepare(page, locale);
+  const t = dictionaries[locale].admin.advertisement;
+  let active = false, saved = false, uploads = 0, lists = 0, untrusted = 0;
+  await page.route("https://untrusted.example/**", route => { untrusted++; return route.abort(); });
+  await page.route("**/api/advertisement/principal/me", route => route.fulfill({ status: active ? 200 : 404, json: active ? principal() : {} }));
+  await page.route("**/api/advertisement/activation", route => { active = true; return route.fulfill({ status: 201, json: { principalIdentifier: id, identityIdentifier: actor } }); });
+  await page.route("**/api/advertisement/images?*", route => { lists++; return route.fulfill({ json: { images: saved ? [image] : [], nextCursor: null } }); });
+  await page.route("**/api/advertisement/images", async route => {
+    uploads++; expect(route.request().headers()["x-xsrf-token"]).toBe("fixture-csrf"); expect(route.request().postDataJSON()).toEqual({ base64EncodedImage: png.toString("base64") });
+    if (uploads === 1) return route.fulfill({ status: 500, json: {} });
+    saved = true; return route.fulfill({ status: 201, json: image });
+  });
+  await page.route(`**/api/advertisement/images/${id}`, route => route.fulfill({ contentType: "image/webp", body: webp }));
+  await page.goto("/admin/advertisement/images");
+  await page.getByRole("button", { name: t.activate, exact: true }).click();
+  await expect(page.getByRole("tab", { name: t.images.tab })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText(t.images.empty)).toBeVisible();
+  await page.getByRole("button", { name: t.images.upload, exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(t.images.rights)).toBeVisible();
+  await dialog.getByLabel(t.images.file).setInputFiles({ name: "banner.png", mimeType: "image/png", buffer: png });
+  await expect(dialog.getByRole("img", { name: t.images.preview })).toBeVisible();
+  await dialog.getByRole("button", { name: t.images.submit, exact: true }).click(); await expect(dialog.getByText(t.images.uploadFailed)).toBeVisible();
+  await expect(dialog.getByRole("img", { name: t.images.preview })).toBeVisible();
+  await dialog.getByRole("button", { name: t.images.submit, exact: true }).click(); await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: t.images.upload, exact: true })).toBeFocused();
+  const thumbnail = page.getByRole("img", { name: t.images.thumbnail });
+  await expect(thumbnail).toBeVisible(); await expect(thumbnail).toHaveJSProperty("naturalWidth", 1);
+  expect(uploads).toBe(2); expect(lists).toBe(2); expect(untrusted).toBe(0);
+  await expect(page).toHaveURL(/\/admin\/advertisement\/images$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: testInfo.outputPath(`images-${locale}-${width}.png`), fullPage: true });
+});
+for (const actions of [[], ["principal_group_manage"], ["image_read"]]) test(`direct URL permission boundary ${actions.join() || "none"}`, async ({ page }) => {
+  await prepare(page, "ja"); const t = dictionaries.ja.admin.advertisement.images;
+  await page.route("**/api/advertisement/principal/me", route => route.fulfill({ json: principal(actions) }));
+  let reads = 0;
+  await page.route("**/api/advertisement/images**", route => { reads++; return route.fulfill({ json: { images: [], nextCursor: null } }); });
+  await page.goto("/admin/advertisement/images");
+  if (actions.includes("image_read")) {
+    await expect(page.getByText(t.empty)).toBeVisible(); expect(reads).toBe(1); await expect(page.getByRole("button", { name: t.upload, exact: true })).toHaveCount(0);
+  } else {
+    await expect(page.getByRole("tab", { name: t.tab })).toHaveCount(0);
+    if (actions.includes("principal_group_manage")) await expect(page.getByText(t.forbidden)).toBeVisible();
+    else await expect(page).toHaveURL(/\/admin\/wiki\/editing$/);
+    expect(reads).toBe(0);
+  }
+});
