@@ -7,7 +7,6 @@ const id = "33333333-3333-3333-3333-333333333333";
 const identity = { identityIdentifier: actor, identityName: "member", email: "member@example.com", language: "ja", accountIdentifier: account, accountPrincipalIdentifier: id, accountPrincipalStatus: "active", accountIdentityCount: 2, accountType: "corporation", accountPolicies: [], siteManagementPrincipalStatus: "active", siteManagementPolicies: [], account: { accountIdentifier: account, name: "Member Account", email: "member@example.com", status: "active", type: "corporation", accountCategory: "general", phone: null, address: null }, originalAccount: null, delegationIdentifier: null, switchableAccounts: [] };
 const principal = (actions = ["image_read", "image_upload"]) => ({ principalIdentifier: id, identityIdentifier: actor, status: "active", accountPrincipalCount: 2, policies: [{ policyIdentifier: id, name: "Administrator", statements: [{ effect: "allow", actions, resourceTypes: [actions.includes("principal_group_manage") ? "principal_group" : "image"], condition: null }] }] });
 const image = { imageIdentifier: id, imageUrl: "https://untrusted.example/never-request", uploadedAt: "2026-12-21T00:00:00Z" };
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0X8AAAAASUVORK5CYII=", "base64");
 const webp = Buffer.from("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=", "base64");
 async function prepare(page: Page, locale: Locale) {
   await page.context().addCookies([
@@ -18,13 +17,14 @@ async function prepare(page: Page, locale: Locale) {
 for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280, 390]) test(`${locale} ${width}px: activation, image upload retry, authoritative list and private thumbnail`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 }); await prepare(page, locale);
   const t = dictionaries[locale].admin.advertisement;
+  let croppedBase64 = "";
   let active = false, saved = false, uploads = 0, lists = 0, untrusted = 0;
   await page.route("https://untrusted.example/**", route => { untrusted++; return route.abort(); });
   await page.route("**/api/advertisement/principal/me", route => route.fulfill({ status: active ? 200 : 404, json: active ? principal() : {} }));
   await page.route("**/api/advertisement/activation", route => { active = true; return route.fulfill({ status: 201, json: { principalIdentifier: id, identityIdentifier: actor } }); });
   await page.route("**/api/advertisement/images?*", route => { lists++; return route.fulfill({ json: { images: saved ? [image] : [], nextCursor: null } }); });
   await page.route("**/api/advertisement/images", async route => {
-    uploads++; expect(route.request().headers()["x-xsrf-token"]).toBe("fixture-csrf"); expect(route.request().postDataJSON()).toEqual({ base64EncodedImage: png.toString("base64") });
+    uploads++; expect(route.request().headers()["x-xsrf-token"]).toBe("fixture-csrf"); expect(route.request().postDataJSON()).toEqual({ base64EncodedImage: croppedBase64 });
     if (uploads === 1) return route.fulfill({ status: 500, json: {} });
     saved = true; return route.fulfill({ status: 201, json: image });
   });
@@ -35,8 +35,30 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280, 390
   await expect(page.getByText(t.images.empty)).toBeVisible();
   await page.getByRole("button", { name: t.images.upload, exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await expect(dialog.getByText(t.images.rights)).toBeVisible();
-  await dialog.getByLabel(t.images.file).setInputFiles({ name: "banner.png", mimeType: "image/png", buffer: png });
+  const picker = dialog.getByRole("button").filter({ hasText: t.images.chooseOrDrop });
+  await expect(picker.getByText(t.images.guidance, { exact: true })).toBeVisible();
+  await expect(dialog).toHaveAccessibleDescription(t.images.guidance);
+  await expect(dialog.getByLabel(t.images.file)).toHaveAccessibleDescription(t.images.guidance);
+  const source = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 160;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#3a6487";
+    context.fillRect(0, 0, 320, 160);
+    return canvas.toDataURL().split(",")[1];
+  });
+  const chooser = page.waitForEvent("filechooser");
+  await picker.click();
+  await (await chooser).setFiles({ name: "banner.png", mimeType: "image/png", buffer: Buffer.from(source, "base64") });
+  await expect(dialog.getByRole("button", { name: t.images.submit, exact: true })).toBeDisabled();
+  await dialog.getByRole("button", { name: t.images.cropper.confirm, exact: true }).click();
+  const preview = dialog.getByRole("img", { name: t.images.preview });
+  await expect(preview).toHaveJSProperty("naturalWidth", 256);
+  await expect(preview).toHaveJSProperty("naturalHeight", 128);
+  croppedBase64 = (await preview.getAttribute("src"))!.split(",")[1];
+  expect(croppedBase64).not.toBe(source);
+  expect(uploads).toBe(0);
   await expect(dialog.getByRole("img", { name: t.images.preview })).toBeVisible();
   await dialog.getByRole("button", { name: t.images.submit, exact: true }).click(); await expect(dialog.getByText(t.images.uploadFailed)).toBeVisible();
   await expect(dialog.getByRole("img", { name: t.images.preview })).toBeVisible();

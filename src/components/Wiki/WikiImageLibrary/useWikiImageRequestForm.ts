@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { readFileAsDataUrl } from "../../ImageCropper";
 import {
@@ -67,9 +67,7 @@ export const useWikiImageRequestForm = ({
   t: WikiImageLibraryDictionary;
   uploadError: string | null;
 }): WikiImageRequestFormController => {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [localError, setLocalError] = useState<string | null>(null);
-  const [isDragActive, setIsDragActive] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedFileDataUrl, setSelectedFileDataUrl] = useState<string | null>(null);
   const [cropState, setCropState] = useState<{ file: File; sourceDataUrl: string } | null>(null);
@@ -153,7 +151,6 @@ export const useWikiImageRequestForm = ({
 
   const clearRequest = () => {
     setLocalError(null);
-    setIsDragActive(false);
     setSelectedFile(null);
     setSelectedFileDataUrl(null);
     setCropState(null);
@@ -186,8 +183,6 @@ export const useWikiImageRequestForm = ({
     canSubmitRequest,
     cropState,
     errorMessage,
-    inputRef,
-    isDragActive,
     requestForm,
     selectedFile,
     selectedFileDataUrl,
@@ -199,7 +194,6 @@ export const useWikiImageRequestForm = ({
     reportImageCropError,
     selectFirstFile,
     setCropState,
-    setIsDragActive,
     setRequestForm,
     setSelectedFile,
     setSuccessMessage,

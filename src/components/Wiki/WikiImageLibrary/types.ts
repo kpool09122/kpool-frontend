@@ -1,4 +1,4 @@
-import { type Dispatch, type RefObject, type SetStateAction } from "react";
+import { type Dispatch, type SetStateAction } from "react";
 
 import {
   type WikiImageLicense,
@@ -69,12 +69,10 @@ export type WikiImageRequestFormController = {
   canSubmitRequest: boolean;
   cropState: WikiImageCropState;
   errorMessage: string | null;
-  isDragActive: boolean;
   requestForm: WikiImageRequestFormState;
   selectedFile: File | null;
   selectedFileDataUrl: string | null;
   successMessage: string | null;
-  inputRef: RefObject<HTMLInputElement | null>;
   clearRequest: () => void;
   selectFirstFile: (fileList: FileList | null) => void;
   cancelSelectedFileCrop: () => void;
@@ -82,7 +80,6 @@ export type WikiImageRequestFormController = {
   clearSelectedFile: () => void;
   reportImageCropError: (message: string) => void;
   setCropState: Dispatch<SetStateAction<WikiImageCropState>>;
-  setIsDragActive: Dispatch<SetStateAction<boolean>>;
   setRequestForm: Dispatch<SetStateAction<WikiImageRequestFormState>>;
   setSelectedFile: Dispatch<SetStateAction<File | null>>;
   setSuccessMessage: Dispatch<SetStateAction<string | null>>;

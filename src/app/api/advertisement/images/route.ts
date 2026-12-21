@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { advertisementImageListSchema, advertisementUploadSchema, uploadedAdvertisementImageSchema } from "@/gateways/advertisement/advertisementImages";
+import { advertisementImageListSchema, advertisementUploadSchema, maxAdvertisementImageBytes, uploadedAdvertisementImageSchema } from "@/gateways/advertisement/advertisementImages";
 import { advertisementUnavailable } from "@/gateways/advertisement/advertisementPrincipal";
 import { forwardAdvertisement, json, validateSession } from "../routeSupport";
 
@@ -16,7 +16,8 @@ export async function GET(request: NextRequest) {
 }
 
 // Bounded even for chunked bodies or a forged/missing Content-Length.
-const maxBodyBytes = 13982040;
+const maxBase64Length = Math.ceil(maxAdvertisementImageBytes / 3) * 4;
+const maxBodyBytes = maxBase64Length + 1024; // Allow for the JSON envelope.
 export async function POST(request: NextRequest) {
   const rejected = validateSession(request, true);
   if (rejected) return rejected;
@@ -38,7 +39,7 @@ export async function POST(request: NextRequest) {
     const parsed = advertisementUploadSchema.strip().safeParse(JSON.parse(text));
     if (!parsed.success) return json({ message: advertisementUnavailable }, 422);
     const base64 = parsed.data.base64EncodedImage;
-    if (!base64 || base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || Buffer.byteLength(base64, "base64") > 10485760) return json({ message: advertisementUnavailable }, 422);
+    if (!base64 || base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || Buffer.byteLength(base64, "base64") > maxAdvertisementImageBytes) return json({ message: advertisementUnavailable }, 422);
     return forwardAdvertisement(request, "/images", uploadedAdvertisementImageSchema, "POST", parsed.data);
   } catch {
     return json({ message: advertisementUnavailable }, 422);

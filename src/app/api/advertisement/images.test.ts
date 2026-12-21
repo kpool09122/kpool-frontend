@@ -5,6 +5,8 @@ import { GET as bytes } from "./images/[imageIdentifier]/route";
 const id = "11111111-1111-4111-8111-111111111111";
 const image = { imageIdentifier: id, imageUrl: `/api/v1/advertisement/images/${id}`, uploadedAt: "2026-12-21T00:00:00Z" };
 const fetcher = vi.fn();
+const imageLimit = 5 * 1024 * 1024;
+const bodyLimit = Math.ceil(imageLimit / 3) * 4 + 1024;
 const request = (method = "GET", query = "", body: unknown = { base64EncodedImage: "YWJj", accountIdentifier: "foreign", license: "ignored" }, headers: Record<string, string> = {}) => new NextRequest(`http://127.0.0.1:3758/api/advertisement/images${query}`, { method, headers: { cookie: "session=A", host: "127.0.0.1:3758", origin: "http://127.0.0.1:3758", "x-xsrf-token": "csrf", "accept-language": "ko", "content-type": "application/json", ...headers }, ...(method === "POST" ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}) });
 beforeEach(() => { vi.stubEnv("KPOOL_ADVERTISEMENT_API_BASE_URL", "http://backend.test"); vi.stubGlobal("fetch", fetcher); fetcher.mockReset(); });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
@@ -47,17 +49,22 @@ describe("Advertisement image BFF", () => {
   });
   it("rejects invalid, over-limit and malformed upload bodies", async () => {
     for (const body of [{}, { base64EncodedImage: "" }, { base64EncodedImage: "data:image/png;base64,YWJj" }, { base64EncodedImage: "!!!!" }, "{broken"]) expect((await POST(request("POST", "", body))).status).toBe(422);
-    expect((await POST(request("POST", "", {}, { "content-length": "13982041" }))).status).toBe(413);
+    expect((await POST(request("POST", "", {}, { "content-length": String(bodyLimit + 1) }))).status).toBe(413);
     expect((await POST(request("POST", "", {}, { "content-type": "text/plain" }))).status).toBe(415);
     expect(fetcher).not.toHaveBeenCalled();
   });
-  it("accepts the full 10 MiB limit without regex stack overflow", async () => {
+  it("accepts the full 5 MiB limit without regex stack overflow", async () => {
     fetcher.mockResolvedValue(Response.json(image, { status: 201 }));
-    const base64EncodedImage = Buffer.alloc(10485760).toString("base64");
+    const base64EncodedImage = Buffer.alloc(imageLimit).toString("base64");
     expect((await POST(request("POST", "", { base64EncodedImage }))).status).toBe(201);
   });
+  it("rejects one byte over 5 MiB even when the base64 length still fits", async () => {
+    const base64EncodedImage = Buffer.alloc(imageLimit + 1).toString("base64");
+    expect((await POST(request("POST", "", { base64EncodedImage }))).status).toBe(422);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
   it("bounds the actual request stream even without Content-Length", async () => {
-    const response = await POST(request("POST", "", "x".repeat(13982041)));
+    const response = await POST(request("POST", "", "x".repeat(bodyLimit + 1)));
     expect(response.status).toBe(413); expect(fetcher).not.toHaveBeenCalled();
   });
   it.each([401,403,404,419,422,429,500])("masks upstream status %s and preserves cookies for list/upload/bytes", async status => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchAdvertisementImages, uploadAdvertisementImage, fetchAdvertisementImageBlob, readAdvertisementFile, validateAdvertisementFile } from "./advertisementImages";
+import { fetchAdvertisementImages, uploadAdvertisementImage, fetchAdvertisementImageBlob, advertisementCropPayload, validateAdvertisementFile } from "./advertisementImages";
 import { hasAdvertisementPermission, type AdvertisementPrincipal } from "./advertisementPrincipal";
 const id = "11111111-1111-4111-8111-111111111111";
 const image = { imageIdentifier: id, imageUrl: "https://evil.test/track", uploadedAt: "2026-12-21T01:00:00Z" };
@@ -36,12 +36,21 @@ describe("Advertisement images gateway", () => {
     expect(fetchAdapter).toHaveBeenCalledTimes(1);
     expect(await fetchAdvertisementImageBlob(id, undefined, vi.fn().mockResolvedValue(new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } })))).toBeNull();
   });
-  it("validates supported input formats and 10 MiB without resizing", async () => {
+  it("validates supported input formats and 5 MiB before cropping", () => {
     expect(validateAdvertisementFile(new File(["x"], "x.png", { type: "image/png" }))).toBe(true);
     expect(validateAdvertisementFile(new File(["x"], "x.svg", { type: "image/svg+xml" }))).toBe(false);
     expect(validateAdvertisementFile(new File([], "empty.png", { type: "image/png" }))).toBe(false);
-    expect(validateAdvertisementFile({ size: 10485761, type: "image/png" } as File)).toBe(false);
-    expect(await readAdvertisementFile(new File(["abc"], "x.png", { type: "image/png" }))).toBe("YWJj");
+    const limit = 5 * 1024 * 1024;
+    expect(validateAdvertisementFile({ size: limit, type: "image/png" } as File)).toBe(true);
+    expect(validateAdvertisementFile({ size: limit + 1, type: "image/png" } as File)).toBe(false);
+  });
+  it("checks the decoded crop size even when base64 padding is the only length difference", () => {
+    const limit = 5 * 1024 * 1024;
+    const exact = Buffer.alloc(limit).toString("base64");
+    const over = Buffer.alloc(limit + 1).toString("base64");
+    expect(advertisementCropPayload(`data:image/png;base64,${exact}`).base64).toBe(exact);
+    expect(advertisementCropPayload(`data:image/png;base64,${over}`).error).toBe("cropTooLarge");
+    expect(advertisementCropPayload("data:,").error).toBe("invalid");
   });
 });
 describe("image policies", () => {

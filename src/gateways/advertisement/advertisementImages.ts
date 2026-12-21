@@ -45,11 +45,20 @@ export const fetchAdvertisementImageBlob = async (identifier: string, signal?: A
   } catch { return null; }
 };
 
-export const validateAdvertisementFile = (file: File) => file.size > 0 && file.size <= 10485760 && ["image/jpeg", "image/png", "image/webp"].includes(file.type);
-export const readAdvertisementFile = (file: File): Promise<string | null> => new Promise(resolve => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(typeof reader.result === "string" ? reader.result.split(",")[1] ?? null : null);
-  reader.onerror = () => resolve(null);
-  reader.onabort = () => resolve(null);
-  reader.readAsDataURL(file);
-});
+export const maxAdvertisementImageBytes = 5 * 1024 * 1024;
+const advertisementImageTypes = ["image/jpeg", "image/png", "image/webp"];
+export const advertisementImageAccept = advertisementImageTypes.join(",");
+export const validateAdvertisementFile = (file: File) =>
+  file.size > 0 && file.size <= maxAdvertisementImageBytes && advertisementImageTypes.includes(file.type);
+
+export function advertisementCropPayload(dataUrl: string) {
+  const [prefix, base64] = dataUrl.split(",", 2);
+  if (!base64 || !advertisementImageTypes.some(type => prefix === `data:${type};base64`)) {
+    return { error: "invalid" } as const;
+  }
+  const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+  if (base64.length / 4 * 3 - padding > maxAdvertisementImageBytes) {
+    return { error: "cropTooLarge" } as const;
+  }
+  return { base64 } as const;
+}

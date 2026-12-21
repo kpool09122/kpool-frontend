@@ -18,47 +18,85 @@ function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={client}><AdvertisementClient /></QueryClientProvider>);
 }
+const cropped = "data:image/png;base64,Y3JvcA==";
+const banner = () => new File(["abc"], "banner.png", { type: "image/png" });
+async function loadCropper() {
+  const image = await screen.findByTestId("image-cropper-image");
+  Object.defineProperties(image, { naturalWidth: { value: 200 }, naturalHeight: { value: 100 } });
+  fireEvent.load(image);
+}
 async function choose() {
   fireEvent.click(await screen.findByRole("button", { name: t.upload }));
-  const file = new File(["abc"], "banner.png", { type: "image/png" });
-  fireEvent.change(screen.getByLabelText(t.file), { target: { files: [file] } });
-  return file;
+  fireEvent.change(screen.getByLabelText(t.file), { target: { files: [banner()] } });
+  await loadCropper();
+  fireEvent.click(screen.getByRole("button", { name: t.cropper.confirm }));
 }
 beforeEach(() => {
   api.identity = { identityIdentifier: id, identityName: "Actor", email: "a@example.test", language: "ja", accountIdentifier: id, accountType: "corporation", accountPrincipalIdentifier: id, account: { status: "active" }, accountPrincipalStatus: "active", accountPolicies: [], siteManagementPolicies: [], siteManagementPrincipalStatus: "active" };
   useAuthStore.setState({ identity: api.identity, status: "authenticated", sessionVersion: 1 });
   api.activate.mockReset().mockResolvedValue({ ok: true });
   api.principal.mockReset().mockResolvedValue(snapshot()); api.list.mockReset().mockResolvedValue({ images: [], nextCursor: null }); api.upload.mockReset().mockResolvedValue({ ok: true, image }); api.blob.mockReset().mockResolvedValue(new Blob(["private"], { type: "image/webp" }));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(cropped);
   vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn().mockReturnValue("blob:test"), revokeObjectURL: vi.fn() }));
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("Advertisement image workspace", () => {
-  it("loads an empty list, uploads without metadata/cropping and refreshes the authoritative list", async () => {
+  it("loads an empty list, uploads only the confirmed crop and refreshes the authoritative list", async () => {
     renderPage(); await screen.findByText(t.empty); await choose();
-    expect(screen.getByRole("img", { name: t.preview })).toHaveAttribute("src", "blob:test");
-    expect(screen.queryByLabelText(/ライセンス|著作者|出典|トリミング/)).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: t.preview })).toHaveAttribute("src", cropped);
+    expect(screen.queryByLabelText(/ライセンス|著作者|出典/)).not.toBeInTheDocument();
     api.list.mockResolvedValue({ images: [image], nextCursor: null });
     fireEvent.click(screen.getByRole("button", { name: t.submit }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(await screen.findByRole("img", { name: t.thumbnail })).toHaveAttribute("src", "blob:test");
-    expect(api.upload.mock.calls[0][0]).toBe("YWJj"); expect(api.list).toHaveBeenCalledTimes(2);
+    expect(api.upload.mock.calls[0][0]).toBe("Y3JvcA=="); expect(api.list).toHaveBeenCalledTimes(2);
     expect(screen.getByText(/2026/)).toBeInTheDocument();
   });
-  it("retains file and preview after failure, prevents duplicate submits and allows retry", async () => {
+  it("retains the crop after failure, prevents duplicate submits and allows retry", async () => {
     let finish!: (result: unknown) => void; api.upload.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-    renderPage(); const file = await choose();
+    renderPage(); await choose();
     const send = screen.getByRole("button", { name: t.submit }); fireEvent.click(send); fireEvent.click(send);
     await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1));
-    expect(screen.getByLabelText(t.file)).toBeDisabled(); expect(screen.getByRole("button", { name: t.close })).toBeDisabled();
+    expect(screen.getByRole("button", { name: t.removeSelectedFile })).toBeDisabled(); expect(screen.getByRole("button", { name: t.close })).toBeDisabled();
     await act(async () => finish({ ok: false, status: 500 }));
     expect(await screen.findByText(t.uploadFailed)).toBeInTheDocument();
-    expect((screen.getByLabelText(t.file) as HTMLInputElement).files?.[0]).toBe(file);
+    expect(screen.getByRole("img", { name: t.preview })).toHaveAttribute("src", cropped);
     fireEvent.click(screen.getByRole("button", { name: t.submit })); await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
   it("rejects invalid files before sending", async () => {
-    renderPage(); await choose(); fireEvent.change(screen.getByLabelText(t.file), { target: { files: [new File(["svg"], "x.svg", { type: "image/svg+xml" })] } });
+    renderPage(); fireEvent.click(await screen.findByRole("button", { name: t.upload })); fireEvent.change(screen.getByLabelText(t.file), { target: { files: [new File(["svg"], "x.svg", { type: "image/svg+xml" })] } });
     expect(await screen.findByText(t.invalid)).toBeInTheDocument(); expect(screen.getByRole("button", { name: t.submit })).toBeDisabled(); expect(api.upload).not.toHaveBeenCalled();
+  });
+  it("supports drop, crop cancellation, reselection and clearing the preview", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: t.upload }));
+    const drop = () => fireEvent.drop(screen.getByText(t.chooseOrDrop), { dataTransfer: { files: [banner()] } });
+    drop();
+    await loadCropper();
+    expect(screen.getByRole("button", { name: t.submit })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: t.cropper.cancel }));
+    drop();
+    await loadCropper();
+    fireEvent.click(screen.getByRole("button", { name: t.cropper.confirm }));
+    fireEvent.click(screen.getByRole("button", { name: t.removeSelectedFile }));
+    expect(screen.getByText(t.chooseOrDrop)).toBeVisible();
+    expect(screen.getByRole("button", { name: t.submit })).toBeDisabled();
+    expect(api.upload).not.toHaveBeenCalled();
+  });
+  it("keeps the cropper open if the result exceeds 5 MiB and accepts a smaller crop", async () => {
+    vi.mocked(HTMLCanvasElement.prototype.toDataURL).mockReturnValueOnce(
+      `data:image/png;base64,${Buffer.alloc(5 * 1024 * 1024 + 1).toString("base64")}`,
+    );
+    renderPage();
+    await choose();
+    expect(screen.getByRole("alert")).toHaveTextContent(t.cropTooLarge);
+    expect(screen.getByRole("button", { name: t.submit })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: t.cropper.confirm }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: t.submit })).toBeEnabled();
+    expect(api.upload).not.toHaveBeenCalled();
   });
   it.each([401,403,422,500])("shows safe upload error %s and preserves selection", async status => {
     api.upload.mockResolvedValue({ ok: false, status }); renderPage(); await choose(); fireEvent.click(screen.getByRole("button", { name: t.submit }));
@@ -85,7 +123,7 @@ describe("Advertisement image workspace", () => {
     let finish!: (result: unknown) => void; api.upload.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })); renderPage(); await choose(); fireEvent.click(screen.getByRole("button", { name: t.submit })); await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1));
     api.identity = { ...api.identity, ...(field === "account" ? { accountIdentifier: "other" } : field === "actor" ? { identityIdentifier: "other" } : field === "delegation" ? { delegationIdentifier: "other" } : {}) };
     act(() => useAuthStore.setState({ identity: api.identity, sessionVersion: field === "session" ? 2 : 1 })); await screen.findByText(t.empty); const reads = api.list.mock.calls.length;
-    await act(async () => finish({ ok: true, image })); expect(api.list).toHaveBeenCalledTimes(reads); expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test"); expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    await act(async () => finish({ ok: true, image })); expect(api.list).toHaveBeenCalledTimes(reads); expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
   it("ignores late list and bytes after switching account", async () => {
     let finish!: (result: unknown) => void;

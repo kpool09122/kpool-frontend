@@ -20,7 +20,7 @@ const KPool_Common_ProblemDetails = z
   .partial()
   .passthrough();
 const UploadImageRequest = z
-  .object({ base64EncodedImage: z.string().max(13981016) })
+  .object({ base64EncodedImage: z.string().max(6990508) })
   .passthrough();
 const UploadedImage = z
   .object({
@@ -197,7 +197,7 @@ const endpoints = makeApi([
         name: "body",
         type: "Body",
         schema: z
-          .object({ base64EncodedImage: z.string().max(13981016) })
+          .object({ base64EncodedImage: z.string().max(6990508) })
           .passthrough(),
       },
     ],

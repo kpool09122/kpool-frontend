@@ -1,4 +1,4 @@
-import { ArrowRightIcon, ImageIcon, UploadIcon } from "@radix-ui/react-icons";
+import { ArrowRightIcon } from "@radix-ui/react-icons";
 
 import {
   formatWikiImageLicense,
@@ -7,7 +7,7 @@ import {
   wikiImageLicenseOptions,
 } from "@kpool/wiki";
 import { ImageCropper } from "../../ImageCropper";
-import { TrashIcon } from "../icons";
+import { ImageFilePicker } from "../../ImageFilePicker";
 import {
   type WikiImageLibraryDictionary,
   type WikiImageRequestFormController,
@@ -32,10 +32,7 @@ export function WikiImageRequestForm({
     canSubmitRequest,
     cropState,
     errorMessage,
-    inputRef,
-    isDragActive,
     requestForm,
-    selectedFile,
     selectedFileDataUrl,
     successMessage,
     cancelSelectedFileCrop,
@@ -43,12 +40,10 @@ export function WikiImageRequestForm({
     confirmSelectedFileCrop,
     reportImageCropError,
     selectFirstFile,
-    setIsDragActive,
     setRequestForm,
     setSuccessMessage,
     submitRequest,
   } = controller;
-  const canSelectFile = !selectedFile && !cropState;
 
   return (
     <div
@@ -70,91 +65,27 @@ export function WikiImageRequestForm({
       ) : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] lg:gap-8">
-        <section aria-labelledby="wiki-image-request-image-title" className="grid min-w-0 gap-3">
-          <div className="flex min-h-11 items-center justify-between gap-2">
-            <h3 className="flex items-center gap-2 text-sm font-semibold" id="wiki-image-request-image-title">
-              <ImageIcon aria-hidden="true" className="size-4 text-text-muted" />
-              {t.requestImageHeading}
-            </h3>
-            {selectedFile ? (
-            <button
-              aria-label={t.removeSelectedFile}
-              className="inline-flex size-11 items-center justify-center rounded-lg text-text-muted transition hover:bg-status-danger/10 hover:text-status-danger focus-visible:outline-2 focus-visible:outline-brand-primary disabled:cursor-not-allowed disabled:opacity-40"
+        <div className="grid min-w-0 gap-3">
+          {!cropState && (
+            <ImageFilePicker
+              accept={wikiImageAcceptAttribute}
               disabled={isBusy}
-              onClick={clearSelectedFile}
-              title={t.removeSelectedFile}
-              type="button"
-            >
-              <TrashIcon />
-            </button>
-            ) : null}
-          </div>
-          {canSelectFile ? (
-            <>
-              <button
-                className={`flex min-h-40 w-full flex-col items-center justify-center rounded-xl border border-dashed px-4 py-5 text-center transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary ${
-                  isDragActive
-                    ? "border-brand-primary bg-brand-highlight/30"
-                    : "border-stroke-subtle bg-surface-base hover:bg-brand-highlight/20"
-                } disabled:cursor-not-allowed disabled:opacity-60`}
-                disabled={isBusy}
-                onClick={() => inputRef.current?.click()}
-                onDragEnter={(event) => {
-                  event.preventDefault();
-                  setIsDragActive(true);
-                }}
-                onDragLeave={(event) => {
-                  event.preventDefault();
-                  setIsDragActive(false);
-                }}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  setIsDragActive(true);
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setIsDragActive(false);
-                  selectFirstFile(event.dataTransfer.files);
-                }}
-                type="button"
-              >
-                <UploadIcon className="h-6 w-6 text-brand-primary" />
-                <span className="mt-2 text-sm font-semibold">{isUploading ? t.requesting : t.chooseOrDrop}</span>
-                <span className="mt-1 text-xs text-text-muted">{t.acceptedFormats}</span>
-              </button>
-              <input
-                ref={inputRef}
-                accept={wikiImageAcceptAttribute}
-                aria-label={t.chooseOrDrop}
-                className="sr-only"
-                data-resource-type={resourceType}
-                data-testid="wiki-image-upload-input"
-                onChange={(event) => {
-                  selectFirstFile(event.currentTarget.files);
-                  event.currentTarget.value = "";
-                }}
-                tabIndex={-1}
-                type="file"
-              />
-            </>
-          ) : null}
-          {selectedFile ? (
-            <figure className="overflow-hidden rounded-xl border border-stroke-subtle bg-surface-base">
-              {selectedFileDataUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  alt={t.selectedImagePreviewAlt}
-                  className="block h-auto w-full"
-                  src={selectedFileDataUrl}
-                />
-              ) : null}
-            </figure>
-          ) : null}
+              heading={t.requestImageHeading}
+              guidance={t.acceptedFormats}
+              inputTestId="wiki-image-upload-input"
+              resourceType={resourceType}
+              preview={selectedFileDataUrl}
+              previewAlt={t.selectedImagePreviewAlt}
+              t={t}
+              onSelect={selectFirstFile}
+              onClear={clearSelectedFile}
+            />
+          )}
           <div className="grid gap-1 text-xs leading-relaxed text-text-muted">
             <p>{t.requestDescriptionApproved}</p>
             <p>{t.requestDescriptionSharedLanguages}</p>
           </div>
-        </section>
+        </div>
 
         <div className="min-w-0">
           <div className="grid gap-x-4 gap-y-3.5 sm:grid-cols-2">
