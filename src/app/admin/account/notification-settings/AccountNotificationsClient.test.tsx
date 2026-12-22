@@ -239,6 +239,7 @@ describe("notification settings", () => {
         }),
     );
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    await waitFor(() => expect(api.request).toHaveBeenCalledTimes(2));
     api.request.mockResolvedValueOnce(settings(0));
     rerender(view({ ...base, accountIdentifier: "account-b" }));
     await waitFor(() => expect(recipient(0)).not.toBeChecked());

@@ -89,9 +89,9 @@ it("blocks duplicate mutation calls while one is pending", async () => {
   const save = screen.getByRole("button", { name: "保存" });
   fireEvent.click(save);
   fireEvent.click(save);
-  expect(
+  await waitFor(() => expect(
     mocks.request.mock.calls.filter((call) => call[2] === "PUT"),
-  ).toHaveLength(1);
+  ).toHaveLength(1));
   resolveSave(draft);
   await screen.findByText("保存しました。");
 });
@@ -133,6 +133,7 @@ it("discards pending old-actor draft reads after an account switch", async () =>
   );
   const { rerender } = render(view());
   fireEvent.click(await screen.findByRole("button", { name: "タイトル" }));
+  await waitFor(() => expect(resolveDetail).toBeDefined());
   const before = mocks.identity.accountIdentifier;
   mocks.identity.accountIdentifier = "another-account";
   rerender(view());

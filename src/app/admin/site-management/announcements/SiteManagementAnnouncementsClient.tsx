@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useScopedMutation } from "../../useScopedMutation";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { AccountSettingsPanel, AccountStatusMessage } from "@/components/Account";
@@ -44,18 +45,9 @@ function ScopedAnnouncements({ scope }: { scope: string }) {
     draft: DraftAnnouncement | null;
     revision: number;
   } | null>(null);
-  const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const alive = useRef(false);
-  const running = useRef(false);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
   const allowed = (
     action:
       | "view-draft"
@@ -68,13 +60,13 @@ function ScopedAnnouncements({ scope }: { scope: string }) {
   const key = adminQueryKeys.siteManagement.announcements(scope);
   const query = useQuery({
     queryKey: [...key, page],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       announcementRequest(
         `draft-announcements?page=${page}`,
         schemas.ListDraftAnnouncementsPage,
       ).catch((failure: unknown) => {
         const status = statusOf(failure);
-        if (alive.current && (status === 401 || status === 403)) {
+        if (!signal.aborted && (status === 401 || status === 403)) {
           void refreshIdentity({ preserveOnNull: true });
           if (status === 401) router.replace("/login?returnTo=%2Fadmin%2Fsite-management%2Fannouncements");
         }
@@ -85,7 +77,6 @@ function ScopedAnnouncements({ scope }: { scope: string }) {
   });
   const accessError = statusOf(query.error);
   const handleError = (failure: unknown) => {
-    if (!alive.current) return;
     setError(statusOf(failure) === 404 ? t.notFound : t.failed);
     if (statusOf(failure) === 401 || statusOf(failure) === 403) {
       setDenied(true);
@@ -98,100 +89,59 @@ function ScopedAnnouncements({ scope }: { scope: string }) {
         );
     }
   };
-  const open = (id: string) => {
-    if (running.current || !allowed("view-draft")) return;
-    running.current = true;
-    setBusy(true);
+  type Command =
+    | { action: "open"; id: string }
+    | { action: AnnouncementAction; inputs: AnnouncementInput[] };
+
+  const { run, isPending: busy } = useScopedMutation(async (signal, command: Command) => {
     setError(null);
     setMessage(null);
-    void announcementRequest(
-      `draft-announcements/${id}`,
-      schemas.DraftAnnouncement,
-    )
-      .then((draft) => {
-        if (alive.current) setEditor({ draft, revision: 0 });
-      }, handleError)
-      .finally(() => {
-        running.current = false;
-        if (alive.current) setBusy(false);
-      });
-  };
-  const act = (
-    action: AnnouncementAction,
-    inputs: AnnouncementInput[] = [],
-  ) => {
-    const draft = editor?.draft;
-    if (
-      running.current ||
-      !editor ||
-      !allowed(action === "save" ? (draft ? "update" : "create") : action)
-    )
+    if (command.action === "open") {
+      const draft = await announcementRequest(
+        `draft-announcements/${command.id}`,
+        schemas.DraftAnnouncement,
+      );
+      if (!signal.aborted) setEditor({ draft, revision: 0 });
       return;
-    running.current = true;
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    const execute = async () => {
-      if (action === "save") {
-        let saved = draft;
-        for (const input of inputs) {
-          if (!alive.current) return;
-          saved = await announcementRequest(
-            draft
-              ? `draft-announcements/${draft.announcementIdentifier}`
-              : "draft-announcements",
-            schemas.DraftAnnouncement,
-            draft ? "PUT" : "POST",
-            input,
-          );
-        }
-        if (alive.current && saved) {
-          setEditor({ draft: saved, revision: editor.revision + 1 });
-          setMessage(t.saved);
-        }
-      } else if (draft) {
-        const path = `draft-announcements/${draft.announcementIdentifier}`;
-        if (action === "translate") {
-          const result = await announcementRequest(
-            `${path}/translate`,
-            schemas.TranslateAnnouncementResponse,
-            "POST",
-          );
-          if (alive.current) {
-            setEditor({
-              draft: result.announcements[0],
-              revision: editor.revision + 1,
-            });
-            setMessage(t.translated);
-          }
-        } else {
-          if (action === "delete")
-            await announcementRequest(
-              path,
-              schemas.DeleteAnnouncementResponse,
-              "DELETE",
-            );
-          else
-            await announcementRequest(
-              `${path}/publish`,
-              schemas.PublishAnnouncementResponse,
-              "POST",
-            );
-          if (alive.current) {
-            setEditor(null);
-            setMessage(action === "delete" ? t.deleted : t.published);
-            setPage(1);
-          }
-        }
+    }
+    if (!editor) return;
+    const { draft, revision } = editor;
+    const path = draft ? `draft-announcements/${draft.announcementIdentifier}` : "draft-announcements";
+    if (command.action === "save") {
+      let saved = draft;
+      for (const input of command.inputs) {
+        saved = await announcementRequest(path, schemas.DraftAnnouncement, draft ? "PUT" : "POST", input);
+        if (signal.aborted) return;
       }
-      if (alive.current) await client.invalidateQueries({ queryKey: key });
-    };
-    void execute()
-      .catch(handleError)
-      .finally(() => {
-        running.current = false;
-        if (alive.current) setBusy(false);
-      });
+      if (saved) {
+        setEditor({ draft: saved, revision: revision + 1 });
+        setMessage(t.saved);
+      }
+    } else if (draft && command.action === "translate") {
+      const result = await announcementRequest(
+        `${path}/translate`,
+        schemas.TranslateAnnouncementResponse,
+        "POST",
+      );
+      if (signal.aborted) return;
+      setEditor({ draft: result.announcements[0], revision: revision + 1 });
+      setMessage(t.translated);
+    } else if (draft) {
+      if (command.action === "delete") {
+        await announcementRequest(path, schemas.DeleteAnnouncementResponse, "DELETE");
+      } else {
+        await announcementRequest(`${path}/publish`, schemas.PublishAnnouncementResponse, "POST");
+      }
+      if (signal.aborted) return;
+      setEditor(null);
+      setMessage(command.action === "delete" ? t.deleted : t.published);
+      setPage(1);
+    }
+    await client.invalidateQueries({ queryKey: key });
+  }, handleError);
+  const act = (action: AnnouncementAction, inputs: AnnouncementInput[] = []) => {
+    if (!editor || !allowed(action === "save" ? (editor.draft ? "update" : "create") : action)) return;
+    run({ action, inputs });
   };
   if (!allowed("view-draft") || accessError === 401 || accessError === 403)
     return (
@@ -272,7 +222,7 @@ function ScopedAnnouncements({ scope }: { scope: string }) {
                       <button
                         disabled={busy}
                         className="text-start font-semibold text-text-strong underline underline-offset-4 break-words disabled:opacity-60"
-                        onClick={() => open(draft.announcementIdentifier)}
+                        onClick={() => run({ action: "open", id: draft.announcementIdentifier })}
                       >
                         {draft.contents[locale]?.title ??
                           draft.contents[draft.sourceLanguage]?.title}
