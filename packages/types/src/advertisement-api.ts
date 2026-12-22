@@ -19,6 +19,18 @@ const KPool_Common_ProblemDetails = z
   })
   .partial()
   .passthrough();
+const CreateAdvertisementRequest = z
+  .object({
+    wikiIdentifier: KPool_Common_Uuid.uuid(),
+    imageIdentifier: KPool_Common_Uuid.uuid(),
+    destinationUrl: z.string().url(),
+    cpc: z.number().int().gte(20),
+    budget: z.number().int().gte(20),
+    startsAt: z.string().datetime({ offset: true }),
+    endsAt: z.string().datetime({ offset: true }),
+    autoRenew: z.boolean(),
+  })
+  .passthrough();
 const UploadImageRequest = z
   .object({ base64EncodedImage: z.string().max(6990508) })
   .passthrough();
@@ -95,9 +107,12 @@ const PrincipalPolicyStatement = z
         "image_read",
         "image_upload",
         "image_delete",
+        "advertisement_create",
       ])
     ),
-    resourceTypes: z.array(z.enum(["principal_group", "image"])),
+    resourceTypes: z.array(
+      z.enum(["principal_group", "image", "advertisement"])
+    ),
     condition: z
       .object({ clauses: z.array(PrincipalConditionClause) })
       .passthrough()
@@ -126,6 +141,7 @@ export const schemas = {
   KPool_Common_Uuid,
   PrincipalSummary,
   KPool_Common_ProblemDetails,
+  CreateAdvertisementRequest,
   UploadImageRequest,
   UploadedImage,
   PrincipalGroupMember,
@@ -146,7 +162,7 @@ const endpoints = makeApi([
     method: "post",
     path: "/activation",
     alias: "ActivationOperations_activateAdvertisement",
-    description: `Explicitly enable Advertisement for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires an active corporation Account and active direct membership. All members join Default with General; Account Owners also join Owners with Owner and Administrator with Administrator (image read/upload/delete). All activations prepare the Administrator group but do not add general members to it. Duplicate enrollment returns 409 without restoring status or permissions. Does not register an advertiser, review documents, register cards or authorize ad publication.`,
+    description: `Explicitly enable Advertisement for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires an active corporation Account and active direct membership. All members join Default with General; Account Owners also join Owners with Owner and Administrator with Administrator (image read/upload/delete and advertisement create). All activations prepare the Administrator group but do not add general members to it. Duplicate enrollment returns 409 without restoring status or permissions. Does not register an advertiser, review documents, register cards or authorize ad publication.`,
     requestFormat: "json",
     response: PrincipalSummary,
     errors: [
@@ -167,6 +183,65 @@ const endpoints = makeApi([
       },
       {
         status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "post",
+    path: "/advertisements",
+    alias: "AdvertisementOperations_createAdvertisement",
+    description: `Create an unpublished advertisement, not a request or delivery. Requires active direct membership of the selected corporation Account, active Advertisement Principal and fresh advertisement_create permission (initially Administrator only). Account and actor are resolved by the server. Wiki must exist; image must belong to that corporation. Missing or foreign image and missing Wiki return 404; permission failure returns 403; invalid URL, USD-cent amounts or period return 422. Stop/resume cannot activate an unpublished advertisement. Existing approved advertisements retain their active/stopped behavior. Editing, submission and initial publication are out of scope.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: CreateAdvertisementRequest,
+      },
+    ],
+    response: z
+      .object({ advertisementIdentifier: KPool_Common_Uuid.uuid() })
+      .passthrough(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 404,
+        description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
         description: `Client error`,
         schema: KPool_Common_ProblemDetails,
       },
