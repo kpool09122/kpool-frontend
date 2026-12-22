@@ -44,6 +44,7 @@ const CreateAdvertisementRequest = z
     autoRenew: z.boolean(),
   })
   .passthrough();
+const AdvertisementDetail = AdvertisementSummary;
 const UploadImageRequest = z
   .object({ base64EncodedImage: z.string().max(6990508) })
   .passthrough();
@@ -157,6 +158,7 @@ export const schemas = {
   KPool_Common_ProblemDetails,
   AdvertisementSummary,
   CreateAdvertisementRequest,
+  AdvertisementDetail,
   UploadImageRequest,
   UploadedImage,
   PrincipalGroupMember,
@@ -315,6 +317,58 @@ const endpoints = makeApi([
       {
         status: 419,
         description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/advertisements/:advertisementIdentifier",
+    alias: "AdvertisementOperations_getAdvertisement",
+    description: `Return saved settings of an advertisement in the server-resolved corporation Account, including unpublished, active and stopped advertisements. Requires active direct Account membership, active Advertisement Principal and fresh advertisement_read permission, shared with listing (initially Administrator only). No Account or Principal input is accepted. Insufficient permission returns 403 before looking up the advertisement; absent or foreign advertisements return 404. An unenrolled Principal returns 404 at context resolution. Wiki identification is wikiIdentifier; amounts are USD cents. imageUrl refers to the existing corporation-scoped image API and requires image_read separately. Does not include review history or delivery statistics.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "advertisementIdentifier",
+        type: "Path",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: AdvertisementDetail,
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 404,
+        description: `The server cannot find the requested resource.`,
         schema: KPool_Common_ProblemDetails,
       },
       {
