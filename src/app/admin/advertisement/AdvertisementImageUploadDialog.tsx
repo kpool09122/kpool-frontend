@@ -2,7 +2,8 @@
 
 import { ArrowRightIcon } from "@radix-ui/react-icons";
 import { Dialog } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { useScopedMutation } from "../useScopedMutation";
+import { useState } from "react";
 import { ImageCropper, readFileAsDataUrl } from "@/components/ImageCropper";
 import { ImageFilePicker } from "@/components/ImageFilePicker";
 import {
@@ -21,68 +22,65 @@ type Selection =
 
 export function AdvertisementImageUploadDialog({ t, onClose, onUploaded }: { t: ImageText; onClose: () => void; onUploaded: () => void }) {
   const [selection, setSelection] = useState<Selection | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const upload = useRef<AbortController | null>(null);
-  useEffect(() => () => upload.current?.abort(), []);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const upload = useScopedMutation(async (signal, base64: string) => {
+    const result = await uploadAdvertisementImage(base64, { signal });
+    if (result.ok && !signal.aborted) onUploaded();
+    if (!result.ok) return result.status;
+  });
+  const busy = upload.isPending;
+  const status = upload.data;
+  const error = selectionError ?? (
+    status === 401 || status === 403 ? t.forbidden :
+    status === 422 ? t.invalidImage :
+    status !== undefined || upload.isError ? t.uploadFailed : null
+  );
 
   const clear = () => {
+    upload.reset();
     setSelection(null);
-    setError(null);
+    setSelectionError(null);
   };
 
   const select = (files: FileList | null) => {
-    if (!files?.length || selection || upload.current) return;
+    if (!files?.length || selection || upload.isRunning()) return;
     const file = files[0];
     if (files.length !== 1 || !validateAdvertisementFile(file)) {
-      setError(t.invalid);
+      setSelectionError(t.invalid);
       return;
     }
-    setError(null);
+    setSelectionError(null);
     setSelection({ stage: "reading" });
     readFileAsDataUrl(file).then(source => {
       setSelection({ stage: "cropping", source });
     }).catch(() => {
       setSelection(null);
-      setError(t.readFailed);
+      setSelectionError(t.readFailed);
     });
   };
 
   const confirmCrop = (preview: string) => {
     const payload = advertisementCropPayload(preview);
     if (payload.error) {
-      setError(t[payload.error]);
+      setSelectionError(t[payload.error]);
       return;
     }
-    setError(null);
+    setSelectionError(null);
     setSelection({ stage: "ready", preview, base64: payload.base64 });
   };
 
-  const send = async () => {
-    if (upload.current || selection?.stage !== "ready") return;
-    const controller = new AbortController();
-    upload.current = controller;
-    setBusy(true);
-    setError(null);
-    const result = await uploadAdvertisementImage(selection.base64, { signal: controller.signal });
-    if (controller.signal.aborted) return;
-    if (result.ok) {
-      onUploaded();
-      return;
-    }
-    upload.current = null;
-    setBusy(false);
-    setError([401, 403].includes(result.status) ? t.forbidden : result.status === 422 ? t.invalidImage : t.uploadFailed);
+  const send = () => {
+    if (selection?.stage === "ready") upload.run(selection.base64);
   };
 
   return (
-    <Dialog.Root open onOpenChange={open => { if (!open && !upload.current) onClose(); }}>
+    <Dialog.Root open onOpenChange={open => { if (!open && !upload.isRunning()) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
         <Dialog.Content
           className="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%_-_2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[1.5rem] border border-stroke-subtle bg-surface-raised text-text-strong shadow-soft"
-          onEscapeKeyDown={event => { if (upload.current) event.preventDefault(); }}
-          onPointerDownOutside={event => { if (upload.current) event.preventDefault(); }}
+          onEscapeKeyDown={event => { if (upload.isRunning()) event.preventDefault(); }}
+          onPointerDownOutside={event => { if (upload.isRunning()) event.preventDefault(); }}
         >
           <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stroke-subtle px-4 py-3 sm:px-6 sm:py-4">
             <Dialog.Title className="text-xl font-semibold">{t.title}</Dialog.Title>
@@ -91,7 +89,7 @@ export function AdvertisementImageUploadDialog({ t, onClose, onUploaded }: { t: 
               {t.close}
             </Dialog.Close>
           </div>
-          <form className="grid min-h-0 gap-5 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6" onSubmit={event => { event.preventDefault(); void send(); }}>
+          <form className="grid min-h-0 gap-5 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6" onSubmit={event => { event.preventDefault(); send(); }}>
             {selection?.stage === "cropping" ? (
               <ImageCropper
                 size="compact"
@@ -99,7 +97,7 @@ export function AdvertisementImageUploadDialog({ t, onClose, onUploaded }: { t: 
                 t={t.cropper}
                 onCancel={clear}
                 onConfirm={confirmCrop}
-                onError={setError}
+                onError={setSelectionError}
               />
             ) : selection?.stage === "reading" ? (
               <p role="status">{t.cropper.loading}</p>

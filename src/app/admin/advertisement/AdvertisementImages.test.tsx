@@ -137,6 +137,16 @@ describe("Advertisement image workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: t.submit })); await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
+  it("clears the previous upload failure when the selected image is removed", async () => {
+    api.upload.mockResolvedValueOnce({ ok: false, status: 422 });
+    renderPage();
+    await choose();
+    fireEvent.click(screen.getByRole("button", { name: t.submit }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(t.invalidImage);
+    fireEvent.click(screen.getByRole("button", { name: t.removeSelectedFile }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByText(t.chooseOrDrop)).toBeVisible();
+  });
   it("rejects invalid files before sending", async () => {
     renderPage(); fireEvent.click(await screen.findByRole("button", { name: t.upload })); fireEvent.change(screen.getByLabelText(t.file), { target: { files: [new File(["svg"], "x.svg", { type: "image/svg+xml" })] } });
     expect(await screen.findByText(t.invalid)).toBeInTheDocument(); expect(screen.getByRole("button", { name: t.submit })).toBeDisabled(); expect(api.upload).not.toHaveBeenCalled();
@@ -195,6 +205,7 @@ describe("Advertisement image workspace", () => {
     let finish!: (result: unknown) => void; api.upload.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })); renderPage(); await choose(); fireEvent.click(screen.getByRole("button", { name: t.submit })); await waitFor(() => expect(api.upload).toHaveBeenCalledTimes(1));
     api.identity = { ...api.identity, ...(field === "account" ? { accountIdentifier: "other" } : field === "actor" ? { identityIdentifier: "other" } : field === "delegation" ? { delegationIdentifier: "other" } : {}) };
     act(() => useAuthStore.setState({ identity: api.identity, sessionVersion: field === "session" ? 2 : 1 })); await screen.findByText(t.empty); const reads = api.list.mock.calls.length;
+    expect(api.upload.mock.calls[0][1].signal.aborted).toBe(true);
     await act(async () => finish({ ok: true, image })); expect(api.list).toHaveBeenCalledTimes(reads); expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
   it("ignores late list and bytes after switching account", async () => {

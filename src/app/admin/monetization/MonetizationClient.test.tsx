@@ -90,7 +90,7 @@ describe("Monetization settings", () => {
   api.activate.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   renderPage(); const button = await screen.findByRole("button", { name: "利用を開始する" });
   expect(api.activate).not.toHaveBeenCalled(); fireEvent.click(button); fireEvent.click(button);
-  expect(api.activate).toHaveBeenCalledTimes(1); expect(screen.getByRole("button", { name: "利用開始中…" })).toBeDisabled();
+  await waitFor(() => expect(api.activate).toHaveBeenCalledTimes(1)); expect(screen.getByRole("button", { name: "利用開始中…" })).toBeDisabled();
   await act(async () => finish({ ok: true }));
   expect(await screen.findByRole("tab", { name: dictionaries.ja.admin.wikiPrincipalGroupManagementTab, selected: true })).toHaveAttribute("href", "/admin/monetization/principal-groups");
   expect(screen.queryByRole("heading", { name: dictionaries.ja.admin.monetization.title })).not.toBeInTheDocument();
@@ -158,6 +158,7 @@ describe("Monetization settings", () => {
   let finish!: (value: unknown) => void;
   api.principal.mockResolvedValue({ status: "missing" }); api.activate.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   renderPage(); fireEvent.click(await screen.findByRole("button", { name: "利用を開始する" }));
+  await waitFor(() => expect(api.activate).toHaveBeenCalledTimes(1));
   api.identity = { ...api.identity, accountIdentifier: other };
   act(() => useAuthStore.setState({ identity: api.identity }));
   await screen.findByRole("button", { name: "利用を開始する" });

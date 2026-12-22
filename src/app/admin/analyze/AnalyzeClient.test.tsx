@@ -192,6 +192,7 @@ describe("Analyze enrollment", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "分析サービスの利用を開始" }),
     );
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
     useAuthStore.setState({
       identity: { ...mocks.identity, accountIdentifier: "account-b" },
     });

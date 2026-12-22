@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useScopedMutation } from "../useScopedMutation";
+import { useAdminAuth } from "../useAdminAuth";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import {
@@ -15,13 +16,8 @@ const statusErrorClassName =
   "rounded-lg border border-status-danger bg-status-danger/10 p-3 text-sm font-semibold text-status-danger";
 
 export function AnalyzeClient({ initialCountry = null }: { initialCountry?: string | null }) {
-  const { currentIdentity, refreshIdentity, t } = useAdmin();
-  const auth = useAuthStore();
-  const needsAuthentication =
-    auth.status === "loading" && auth.sessionVersion === 0 && !auth.identity;
-  useEffect(() => {
-    if (needsAuthentication) void refreshIdentity();
-  }, [needsAuthentication, refreshIdentity]);
+  const { currentIdentity, t } = useAdmin();
+  const auth = useAdminAuth();
   const scope = getAdminAccountScope(currentIdentity);
   if (
     auth.status === "guest" ||
@@ -60,56 +56,32 @@ function AnalyzeWorkspace({
     retry: false,
     refetchOnWindowFocus: true,
   });
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<
-    "duplicate" | "error" | "refreshError" | "forbidden" | null
-  >(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const isCurrent = () => {
     const auth = useAuthStore.getState();
     return (
-      mounted.current &&
       auth.status !== "guest" &&
       auth.sessionVersion === version &&
       !!auth.identity &&
       getAdminAccountScope(auth.identity) === scope
     );
   };
-  const activate = async () => {
-    if (busy || principal.data?.status !== "missing") return;
-    setBusy(true);
-    setFeedback(null);
+  const activation = useScopedMutation(async signal => {
     const result = await enableAnalyze();
-    if (!isCurrent()) return;
+    if (signal.aborted || !isCurrent()) return;
     if (result.status === "error") {
-      setFeedback(
-        result.httpStatus === 401 || result.httpStatus === 403
-          ? "forbidden"
-          : "error",
-      );
-      setBusy(false);
-      return;
+      return result.httpStatus === 401 || result.httpStatus === 403 ? "forbidden" : "error";
     }
-    // A duplicate is not permission recovery. Read the authoritative status again.
+    // Duplicate enrollment still requires an authoritative permission check.
     const identity = await refreshIdentity({ preserveOnNull: true });
-    if (!isCurrent()) return;
+    if (signal.aborted || !isCurrent()) return;
     const latest = await principal.refetch();
-    if (!isCurrent()) return;
-    if (
-      !identity ||
-      latest.data?.status === "error" ||
-      latest.data?.status === "missing"
-    )
-      setFeedback("refreshError");
-    else if (result.status === "duplicate") setFeedback("duplicate");
-    setBusy(false);
-  };
+    if (!identity || latest.data?.status === "error" || latest.data?.status === "missing") {
+      return "refreshError";
+    }
+    if (result.status === "duplicate") return "duplicate";
+  });
+  const busy = activation.isPending;
+  const feedback = activation.isError ? "error" : activation.data;
   const state = principal.data;
   const forbidden =
     feedback === "forbidden" ||
@@ -153,7 +125,7 @@ function AnalyzeWorkspace({
         <button
           type="button"
           disabled={busy || principal.isFetching}
-          onClick={() => void activate()}
+          onClick={() => activation.run()}
           className="rounded-lg bg-brand-primary px-4 py-3 font-semibold text-white disabled:opacity-50"
         >
           {busy ? t.enabling : t.enable}

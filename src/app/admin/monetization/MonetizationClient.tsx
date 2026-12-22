@@ -1,6 +1,7 @@
 "use client";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { usePrincipalActivation } from "../usePrincipalActivation";
+import { useAdminAuth } from "../useAdminAuth";
 import { useI18n } from "@/i18n/I18nProvider";
 import { BankAccountsPanel } from "./BankAccountsPanel";
 import { bankAccountsDictionaries } from "@/i18n/bankAccounts";
@@ -9,7 +10,6 @@ import { paymentCardsDictionaries } from "@/i18n/paymentCards";
 import { paymentCardScope } from "@/gateways/monetization/cardRecovery";
 import { hasCardPermission } from "@/gateways/monetization/paymentCards";
 import { PaymentCardsPanel } from "./PaymentCardsPanel";
-import { useAuthStore } from "@/gateways/auth/authStore";
 import { getAccountIdentifierFromIdentity } from "@/gateways/account/accountIdentity";
 import { activateMonetization, fetchMonetizationGroups, saveMonetizationGroups } from "@/gateways/monetization/monetizationPrincipal";
 import { useAdmin } from "../AdminProvider";
@@ -25,10 +25,8 @@ import { useMonetizationPrincipal } from "./useMonetizationPrincipal";
 const principalGroupsPath = `${adminSectionRoutes.monetization}/principal-groups`;
 
 export function MonetizationClient() {
-  const { currentIdentity, refreshIdentity, t } = useAdmin();
-  const auth = useAuthStore();
-  const needsIdentity = auth.status === "loading" && auth.sessionVersion === 0 && !auth.identity;
-  useEffect(() => { if (needsIdentity) void refreshIdentity(); }, [needsIdentity, refreshIdentity]);
+  const { currentIdentity, t } = useAdmin();
+  const auth = useAdminAuth();
   const identity = auth.identity;
   // Preserve same-scope workspace while refreshIdentity temporarily sets loading.
   if (!identity || identity.identityIdentifier !== currentIdentity.identityIdentifier || getAccountIdentifierFromIdentity(identity) !== getAccountIdentifierFromIdentity(currentIdentity) || identity.delegationIdentifier !== currentIdentity.delegationIdentifier) return <p role="status">{t.monetization.loading}</p>;
@@ -43,14 +41,6 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
   const t = admin.monetization;
   const cards = paymentCardsDictionaries[locale];
   const access = usePrincipalAccess("monetization");
-  const [activating, setActivating] = useState(false);
-  const [activationError, setActivationError] = useState(false);
-  const operation = useRef({ mounted: false, busy: false });
-  useEffect(() => {
-    const token = { mounted: true, busy: false };
-    operation.current = token;
-    return () => { token.mounted = false; };
-  }, []);
   const principal = useMonetizationPrincipal(currentIdentity, access.sessionVersion);
   const state = principal.data;
   const accountIdentifier = access.accountIdentifier ?? "";
@@ -72,17 +62,10 @@ function MonetizationWorkspace({ scope }: { scope: string }) {
     refreshAccess: access.refreshAccess,
     t: { ...admin.principalStatus, loadFailed: t.loadFailed, saveFailed: t.saveFailed, saved: t.saved },
   });
-  const activate = async () => {
-    const token = operation.current;
-    if (!token.mounted || token.busy || state?.status !== "missing") return;
-    token.busy = true; setActivating(true); setActivationError(false);
-    const result = await activateMonetization();
-    if (!token.mounted) return;
-    if (result.ok || result.status === 409) await principal.refetch();
-    else setActivationError(true);
-    if (!token.mounted) return;
-    token.busy = false; setActivating(false);
-  };
+  const { activate, activating, activationError } = usePrincipalActivation(
+    activateMonetization,
+    principal.refetch,
+  );
   if (principal.isPending) return <p role="status">{t.loading}</p>;
   if (principal.isError || state?.status === "error") return <div role="alert" className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
     <p>{t.error}</p>

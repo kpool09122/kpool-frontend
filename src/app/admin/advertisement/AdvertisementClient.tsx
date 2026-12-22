@@ -7,7 +7,8 @@ import { usePrincipalAccess } from "../principal-groups/usePrincipalAccess";
 import { usePrincipalGroupEditor } from "../principal-groups/usePrincipalGroupEditor";
 import { AdvertisementImagesPanel } from "./AdvertisementImagesPanel";
 import { AdvertisementGroupPanel } from "./AdvertisementGroupPanel";
-import { useEffect, useRef, useState } from "react";
+import { usePrincipalActivation } from "../usePrincipalActivation";
+import { useAdminAuth } from "../useAdminAuth";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { canUseAdvertisement } from "@/gateways/advertisement/advertisementEligibility";
 import { activateAdvertisement, canManageAdvertisement, hasAdvertisementPermission, fetchAdvertisementGroups, saveAdvertisementGroups } from "@/gateways/advertisement/advertisementPrincipal";
@@ -17,10 +18,8 @@ import { useAdvertisementPrincipal } from "./useAdvertisementPrincipal";
 import { canShowAdvertisementPrincipalGroupManagement } from "../principalGroupVisibility";
 
 export function AdvertisementClient() {
-  const { currentIdentity, refreshIdentity, t } = useAdmin();
-  const auth = useAuthStore();
-  const needsIdentity = auth.status === "loading" && auth.sessionVersion === 0 && !auth.identity;
-  useEffect(() => { if (needsIdentity) void refreshIdentity(); }, [needsIdentity, refreshIdentity]);
+  const { currentIdentity, t } = useAdmin();
+  const auth = useAdminAuth();
   const identity = auth.identity;
   if (!identity || getAdminAccountScope(identity) !== getAdminAccountScope(currentIdentity)) return <p role="status">{t.advertisement.loading}</p>;
   if (!canUseAdvertisement(identity)) return <p role="alert">{t.advertisement.ineligible}</p>;
@@ -35,13 +34,6 @@ function AdvertisementWorkspace({ scope }: { scope: string }) {
   const { sessionVersion } = useAuthStore();
   const t = admin.advertisement;
   const principal = useAdvertisementPrincipal(currentIdentity, sessionVersion);
-  const [activating, setActivating] = useState(false);
-  const [activationError, setActivationError] = useState<"forbidden" | "error" | null>(null);
-  const operation = useRef({ mounted: false, busy: false });
-  useEffect(() => {
-    const token = { mounted: true, busy: false }; operation.current = token;
-    return () => { token.mounted = false; };
-  }, []);
   const state = principal.data;
   const accountIdentifier = access.accountIdentifier ?? "";
   const showPrincipalGroups = state?.status === "available"
@@ -65,18 +57,11 @@ function AdvertisementWorkspace({ scope }: { scope: string }) {
     refreshAccess: access.refreshAccess,
     t: { ...admin.principalStatus, loadFailed: t.loadFailed, saveFailed: t.saveFailed, saved: t.saved },
   });
-  const activate = async () => {
-    const token = operation.current;
-    if (!token.mounted || token.busy || state?.status !== "missing") return;
-    token.busy = true; setActivating(true); setActivationError(null);
-    const result = await activateAdvertisement();
-    if (!token.mounted) return;
-    if (result.ok || result.status === 409) await principal.refetch();
-    else setActivationError(result.status === 403 ? "forbidden" : "error");
-    if (!token.mounted) return;
-    token.busy = false; setActivating(false);
-  };
-  const retry = <button type="button" className="mt-5 rounded-lg border border-stroke-subtle px-5 py-2.5 disabled:opacity-60" disabled={principal.isFetching} onClick={() => { setActivationError(null); void principal.refetch(); }}>{t.retry}</button>;
+  const { activate, activating, activationError, resetActivation } = usePrincipalActivation(
+    activateAdvertisement,
+    principal.refetch,
+  );
+  const retry = <button type="button" className="mt-5 rounded-lg border border-stroke-subtle px-5 py-2.5 disabled:opacity-60" disabled={principal.isFetching} onClick={() => { resetActivation(); void principal.refetch(); }}>{t.retry}</button>;
   if (principal.isPending) return <p role="status">{t.loading}</p>;
   if (principal.isError || state?.status === "error" || activationError === "forbidden") return <section role="alert" className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
     <p>{activationError === "forbidden" || (state?.status === "error" && state.httpStatus === 403) ? t.forbidden : t.error}</p>{retry}

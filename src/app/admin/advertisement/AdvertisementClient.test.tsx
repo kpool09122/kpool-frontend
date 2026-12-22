@@ -34,7 +34,7 @@ describe("Advertisement activation", () => {
     api.principal.mockResolvedValueOnce({ status: "missing" }).mockResolvedValue(snapshot);
     renderPage(); const button = await screen.findByRole("button", { name: text().activate });
     expect(api.activate).not.toHaveBeenCalled(); fireEvent.click(button); fireEvent.click(button);
-    expect(api.activate).toHaveBeenCalledTimes(1); expect(screen.getByRole("button", { name: text().activating })).toBeDisabled();
+    await waitFor(() => expect(api.activate).toHaveBeenCalledTimes(1)); expect(screen.getByRole("button", { name: text().activating })).toBeDisabled();
     await act(async () => finish(status === 201 ? { ok: true } : { ok: false, status }));
     expect(await screen.findByText(text().active)).toBeInTheDocument(); expect(api.principal).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: text().activate })).not.toBeInTheDocument();
@@ -64,6 +64,7 @@ describe("Advertisement activation", () => {
   it.each(["account", "actor", "delegation", "session"])("ignores late activation after %s change", async field => {
     let finish!: (value: unknown) => void; api.activate.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     renderPage(); fireEvent.click(await screen.findByRole("button", { name: text().activate }));
+    await waitFor(() => expect(api.activate).toHaveBeenCalledTimes(1));
     api.identity = { ...api.identity, ...(field === "account" ? { accountIdentifier: "other" } : field === "actor" ? { identityIdentifier: "other" } : field === "delegation" ? { delegationIdentifier: "other" } : {}) };
     act(() => useAuthStore.setState({ identity: api.identity, sessionVersion: field === "session" ? 2 : 1 }));
     await waitFor(() => expect(screen.getByRole("button", { name: text().activate })).toBeEnabled());
