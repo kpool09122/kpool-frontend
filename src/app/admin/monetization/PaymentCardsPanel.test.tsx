@@ -500,6 +500,7 @@ it("preserves an in-flight operation across a locale change", async () => {
       name: t.remove,
     }),
   );
+  await waitFor(() => expect(mocks.delete).toHaveBeenCalledTimes(1));
   view.rerender(element(paymentCardsDictionaries.en));
   expect(screen.queryByRole("button", { name: paymentCardsDictionaries.en.resume })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: paymentCardsDictionaries.en.cancel })).not.toBeInTheDocument();

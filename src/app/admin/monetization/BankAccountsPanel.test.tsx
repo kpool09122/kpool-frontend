@@ -286,6 +286,7 @@ it("discards late links after account scope change", async () => {
   );
   const view = render(panel());
   await register();
+  await waitFor(() => expect(mocks.onboarding).toHaveBeenCalledTimes(1));
   view.rerender(panel("B"));
   await act(async () =>
     resolve({

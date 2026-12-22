@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useScopedMutation } from "../useScopedMutation";
+import { useRedirectRecovery } from "./useRedirectRecovery";
+import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AccountSettingsPanel,
@@ -49,12 +51,10 @@ export function BankAccountsPanel({
   const countryHintId = useId();
   const onboardingFormId = useId();
   const [countryCode, setCountryCode] = useState("");
-  const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
   const [verification, setVerification] = useState(false);
-  const [pending, setPending] = useState<BankOperation | null>(null);
-  const [message, setMessage] = useState<keyof BankAccountsLabels | null>(null);
-  const operation = useRef({ alive: false, busy: false });
+  const { pending, setPending, restored } = useRedirectRecovery("bank", recoveryScope, readBankRecovery);
+  const [feedback, setMessage] = useState<keyof BankAccountsLabels | null>(null);
   const list = useQuery({
     queryKey: ["bank-accounts", scope],
     queryFn: ({ signal }) => bankAccountsApi.list(signal),
@@ -62,21 +62,7 @@ export function BankAccountsPanel({
     retry: false,
     gcTime: 0,
   });
-  useEffect(() => {
-    const token = { alive: true, busy: false };
-    operation.current = token;
-    void Promise.resolve().then(() => {
-      if (!token.alive) return;
-      const recovery = readBankRecovery(recoveryScope);
-      if (recovery) {
-        setPending(recovery);
-        setMessage("resume");
-      }
-    });
-    return () => {
-      token.alive = false;
-    };
-  }, [scope, allowed, recoveryScope]);
+  const message = feedback ?? (restored ? "resume" : null);
   const needsVerification =
     list.data?.ok === false &&
     list.data.status === 401 &&
@@ -103,9 +89,21 @@ export function BankAccountsPanel({
       void refreshAccess();
     } else setMessage(fallback);
   };
-  const run = async (kind: BankOperation, latest = list.data) => {
-    const token = operation.current;
-    if (!token.alive || token.busy || denied || !allowed || listDenied) return;
+  const { run, runAsync, isPending: busy } = useScopedMutation(async (signal, action: BankOperation | "verify") => {
+    if (denied || !allowed || listDenied) return;
+    let latest = list.data;
+    if (action === "verify") {
+      const result = await list.refetch();
+      if (signal.aborted) return;
+      setVerification(false);
+      latest = result.data;
+      if (!latest?.ok) {
+        if (latest) failure(latest);
+        return;
+      }
+    }
+    const kind = action === "verify" ? pending : action;
+    if (!kind) return;
     const body = onboardingRequestSchema.safeParse({ countryCode });
     if (
       kind === "onboarding" &&
@@ -114,8 +112,6 @@ export function BankAccountsPanel({
       setMessage("invalidForm");
       return;
     }
-    token.busy = true;
-    setBusy(true);
     setMessage(null);
     setVerification(false);
     setPending(null);
@@ -124,9 +120,7 @@ export function BankAccountsPanel({
       kind === "onboarding" && body.success
         ? await bankAccountsApi.onboarding(body.data)
         : await bankAccountsApi.management();
-    if (!token.alive) return;
-    token.busy = false;
-    setBusy(false);
+    if (signal.aborted) return;
     if (!result.ok) {
       if (
         result.status === 401 &&
@@ -144,7 +138,7 @@ export function BankAccountsPanel({
         ? result.data.onboardingUrl
         : result.data.managementUrl,
     );
-  };
+  });
   if (!allowed) return null;
   if (denied || listDenied)
     return (
@@ -164,17 +158,7 @@ export function BankAccountsPanel({
             beforeRedirect={() =>
               !pending || saveBankRecovery(recoveryScope, pending)
             }
-            onVerified={async () => {
-              const token = operation.current;
-              const result = await list.refetch();
-              if (!token.alive) return;
-              setVerification(false);
-              if (!result.data?.ok) {
-                if (result.data) failure(result.data);
-                return;
-              }
-              if (pending) await run(pending, result.data);
-            }}
+            onVerified={() => runAsync("verify")}
           />
         </div>
       </AccountSettingsPanel>
@@ -195,7 +179,7 @@ export function BankAccountsPanel({
           type="button"
           className={primaryButton}
           disabled={busy || list.isFetching}
-          onClick={() => void run("management")}
+          onClick={() => run("management")}
         >
           {t.manage}
         </button>
@@ -251,7 +235,7 @@ export function BankAccountsPanel({
                 className="space-y-3"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void run("onboarding");
+                  run("onboarding");
                 }}
               >
                 <label className="block">
