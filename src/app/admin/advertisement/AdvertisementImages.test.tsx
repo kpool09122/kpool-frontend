@@ -6,11 +6,11 @@ import { useAuthStore } from "@/gateways/auth/authStore";
 import type { AuthenticatedIdentitySummary } from "@/gateways/identity/identityApi";
 import { AdvertisementClient } from "./AdvertisementClient";
 const id = "11111111-1111-4111-8111-111111111111";
-const api = vi.hoisted(() => ({ principal: vi.fn(), activate: vi.fn(), list: vi.fn(), upload: vi.fn(), blob: vi.fn(), refresh: vi.fn(), identity: null as unknown as AuthenticatedIdentitySummary }));
+const api = vi.hoisted(() => ({ principal: vi.fn(), activate: vi.fn(), list: vi.fn(), upload: vi.fn(), remove: vi.fn(), blob: vi.fn(), refresh: vi.fn(), identity: null as unknown as AuthenticatedIdentitySummary }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/advertisement/images", useSearchParams: () => new URLSearchParams() }));
 vi.mock("../AdminProvider", () => ({ useAdmin: () => ({ currentIdentity: api.identity, refreshIdentity: api.refresh, t: dictionaries.ja.admin, locale: "ja" }) }));
 vi.mock("@/gateways/advertisement/advertisementPrincipal", async load => ({ ...await load<typeof import("@/gateways/advertisement/advertisementPrincipal")>(), getAdvertisementPrincipal: api.principal, activateAdvertisement: api.activate }));
-vi.mock("@/gateways/advertisement/advertisementImages", async load => ({ ...await load<typeof import("@/gateways/advertisement/advertisementImages")>(), fetchAdvertisementImages: api.list, uploadAdvertisementImage: api.upload, fetchAdvertisementImageBlob: api.blob }));
+vi.mock("@/gateways/advertisement/advertisementImages", async load => ({ ...await load<typeof import("@/gateways/advertisement/advertisementImages")>(), fetchAdvertisementImages: api.list, uploadAdvertisementImage: api.upload, deleteAdvertisementImage: api.remove, fetchAdvertisementImageBlob: api.blob }));
 const t = dictionaries.ja.admin.advertisement.images;
 const image = { imageIdentifier: id, imageUrl: "https://evil.test/tracker", uploadedAt: "2026-12-21T00:00:00Z" };
 const snapshot = (actions: string[] = ["image_read", "image_upload"]) => ({ status: "available", principal: { principalIdentifier: id, identityIdentifier: id, status: "active", policies: [{ policyIdentifier: id, name: "not-a-role-gate", statements: [{ effect: "allow", actions, resourceTypes: ["image"], condition: null }] }] } });
@@ -34,7 +34,7 @@ async function choose() {
 beforeEach(() => {
   api.identity = { identityIdentifier: id, identityName: "Actor", email: "a@example.test", language: "ja", accountIdentifier: id, accountType: "corporation", accountPrincipalIdentifier: id, account: { status: "active" }, accountPrincipalStatus: "active", accountPolicies: [], siteManagementPolicies: [], siteManagementPrincipalStatus: "active" };
   useAuthStore.setState({ identity: api.identity, status: "authenticated", sessionVersion: 1 });
-  api.activate.mockReset().mockResolvedValue({ ok: true });
+  api.activate.mockReset().mockResolvedValue({ ok: true }); api.remove.mockReset().mockResolvedValue({ ok: true });
   api.principal.mockReset().mockResolvedValue(snapshot()); api.list.mockReset().mockResolvedValue({ images: [], nextCursor: null }); api.upload.mockReset().mockResolvedValue({ ok: true, image }); api.blob.mockReset().mockResolvedValue(new Blob(["private"], { type: "image/webp" }));
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
   vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(cropped);
@@ -42,6 +42,78 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("Advertisement image workspace", () => {
+  it("confirms the selected image, cancels without deleting, then deletes and reloads the list", async () => {
+    api.principal.mockResolvedValue(snapshot(["image_read", "image_delete"]));
+    api.list.mockResolvedValue({ images: [image], nextCursor: null });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "削除" }));
+    expect(await within(screen.getByRole("dialog")).findByRole("img", { name: t.thumbnail })).toBeInTheDocument();
+    expect(api.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); expect(api.remove).not.toHaveBeenCalled();
+    const trigger = screen.getByRole("button", { name: "削除" });
+    fireEvent.click(trigger);
+    api.list.mockResolvedValue({ images: [], nextCursor: null });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "削除" }));
+    await screen.findByText(t.empty);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.remove).toHaveBeenCalledWith(id, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(api.list).toHaveBeenCalledTimes(2);
+  });
+  it("does not mislabel committed deletion when list refresh fails and can retry the list", async () => {
+    api.principal.mockResolvedValue(snapshot(["image_read", "image_delete"]));
+    api.list.mockResolvedValueOnce({ images: [image], nextCursor: null }).mockRejectedValueOnce({ status: 500 }).mockResolvedValue({ images: [], nextCursor: null });
+    renderPage(); fireEvent.click(await screen.findByRole("button", { name: "削除" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "削除" }));
+    await screen.findByText(t.loadFailed);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); expect(screen.queryByText(t.deleteFailed)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: t.retry }));
+    await screen.findByText(t.empty); expect(api.remove).toHaveBeenCalledTimes(1);
+  });
+  it("allows retrying a failed deletion in the same dialog", async () => {
+    api.principal.mockResolvedValue(snapshot(["image_read", "image_delete"]));
+    api.list.mockResolvedValueOnce({ images: [image], nextCursor: null }).mockResolvedValue({ images: [], nextCursor: null });
+    api.remove.mockResolvedValueOnce({ ok: false, status: 500 });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: t.delete }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.click(dialog.getByRole("button", { name: t.delete }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent(t.deleteFailed);
+    fireEvent.click(dialog.getByRole("button", { name: t.delete }));
+    await screen.findByText(t.empty);
+    expect(api.remove).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+  it.each([409, 401, 403, 404, 419, 500])("retains the image and reports delete failure %s", async status => {
+    api.principal.mockResolvedValue(snapshot(["image_read", "image_delete"]));
+    api.list.mockResolvedValue({ images: [image], nextCursor: null }); api.remove.mockResolvedValue({ ok: false, status });
+    renderPage(); fireEvent.click(await screen.findByRole("button", { name: "削除" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "削除" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(status === 409 ? "広告や申請で使用されているため、この画像は削除できません。" : [401, 403].includes(status) ? "広告画像を削除する権限がありません。" : "画像を削除できませんでした。再試行してください。");
+    fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+    expect(screen.getByRole("listitem")).toBeInTheDocument(); expect(api.list).toHaveBeenCalledTimes(1);
+  });
+  it.each([{ actions: ["image_read"] }, { actions: ["image_read", "image_upload"] }, { actions: ["image_read", "principal_group_manage"] }])("hides deletion without image_delete: %j", async ({ actions }) => {
+    api.principal.mockResolvedValue(snapshot(actions)); api.list.mockResolvedValue({ images: [image], nextCursor: null });
+    renderPage(); await screen.findByRole("listitem"); expect(screen.queryByRole("button", { name: "削除" })).not.toBeInTheDocument();
+  });
+  it.each(["account", "actor", "delegation", "session"].flatMap(field => [{ field, ok: true }, { field, ok: false }]))("aborts deletion and ignores late results after %j changes", async ({ field, ok }) => {
+    let finish!: (result: unknown) => void;
+    api.principal.mockResolvedValue(snapshot(["image_read", "image_delete"])); api.list.mockResolvedValueOnce({ images: [image], nextCursor: null }).mockResolvedValue({ images: [], nextCursor: null });
+    api.remove.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    renderPage(); fireEvent.click(await screen.findByRole("button", { name: "削除" }));
+    const button = within(screen.getByRole("dialog")).getByRole("button", { name: "削除" });
+    fireEvent.click(button); fireEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(api.remove).toHaveBeenCalledTimes(1); expect(screen.getByRole("button", { name: "キャンセル" })).toBeDisabled();
+    const signal = api.remove.mock.calls[0][1].signal as AbortSignal;
+    api.identity = { ...api.identity, ...(field === "account" ? { accountIdentifier: "other" } : field === "actor" ? { identityIdentifier: "other" } : field === "delegation" ? { delegationIdentifier: "other" } : {}) };
+    act(() => useAuthStore.setState({ identity: api.identity, sessionVersion: field === "session" ? 2 : 1 }));
+    await screen.findByText(t.empty); const reads = api.list.mock.calls.length;
+    expect(signal.aborted).toBe(true);
+    await act(async () => finish(ok ? { ok: true } : { ok: false, status: 409 }));
+    expect(api.list).toHaveBeenCalledTimes(reads); expect(screen.queryByRole("dialog")).not.toBeInTheDocument(); expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
   it("loads an empty list, uploads only the confirmed crop and refreshes the authoritative list", async () => {
     renderPage(); await screen.findByText(t.empty); await choose();
     expect(screen.getByRole("img", { name: t.preview })).toHaveAttribute("src", cropped);

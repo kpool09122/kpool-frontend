@@ -440,6 +440,14 @@ const ja = {
     advertisement: {
       images: {
         "tab": "画像アップロード",
+        "delete": "削除",
+        "deleteTitle": "広告画像の削除",
+        "deleteDescription": "この画像を削除します。この操作は取り消せません。",
+        "deleteCancel": "キャンセル",
+        "deleting": "削除中…",
+        "imageInUse": "広告や申請で使用されているため、この画像は削除できません。",
+        "deleteForbidden": "広告画像を削除する権限がありません。",
+        "deleteFailed": "画像を削除できませんでした。再試行してください。",
         "upload": "アップロード",
         "title": "広告画像のアップロード",
         "file": "画像ファイル",
@@ -2134,6 +2142,14 @@ const en: typeof ja = {
     advertisement: {
       images: {
         "tab": "Image uploads",
+        "delete": "Delete",
+        "deleteTitle": "Delete advertisement image",
+        "deleteDescription": "Delete this image? This action cannot be undone.",
+        "deleteCancel": "Cancel",
+        "deleting": "Deleting…",
+        "imageInUse": "This image cannot be deleted because it is used by an advertisement or application.",
+        "deleteForbidden": "You do not have permission to delete advertisement images.",
+        "deleteFailed": "Could not delete the image. Please try again.",
         "upload": "Upload",
         "title": "Upload an advertising image",
         "file": "Image file",
@@ -3829,6 +3845,14 @@ const ko: typeof ja = {
     advertisement: {
       images: {
         "tab": "이미지 업로드",
+        "delete": "삭제",
+        "deleteTitle": "광고 이미지 삭제",
+        "deleteDescription": "이 이미지를 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
+        "deleteCancel": "취소",
+        "deleting": "삭제 중…",
+        "imageInUse": "광고나 신청에서 사용 중이므로 이 이미지를 삭제할 수 없습니다.",
+        "deleteForbidden": "광고 이미지를 삭제할 권한이 없습니다.",
+        "deleteFailed": "이미지를 삭제하지 못했습니다. 다시 시도하세요.",
         "upload": "업로드",
         "title": "광고 이미지 업로드",
         "file": "이미지 파일",

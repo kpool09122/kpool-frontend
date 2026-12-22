@@ -35,6 +35,14 @@ export const uploadAdvertisementImage = async (base64EncodedImage: string, { sig
   }
 };
 
+export const deleteAdvertisementImage = async (identifier: string, { signal, fetchAdapter = browserApiFetch }: { signal?: AbortSignal; fetchAdapter?: typeof fetch } = {}) => {
+  if (!advertisementApiTypes.schemas.KPool_Common_Uuid.uuid().safeParse(identifier).success) return { ok: false as const, status: 404 };
+  try {
+    const response = await fetchAdapter(`/api/advertisement/images/${identifier}`, { method: "DELETE", credentials: "include", cache: "no-store", headers: { Accept: "application/json" }, signal });
+    return response.status === 204 ? { ok: true as const } : { ok: false as const, status: response.ok ? 502 : response.status };
+  } catch { return { ok: false as const, status: 502 }; }
+};
+
 // Never follow the backend imageUrl: bytes stay behind the same-origin authenticated BFF.
 export const fetchAdvertisementImageBlob = async (identifier: string, signal?: AbortSignal, fetchAdapter = browserApiFetch) => {
   if (!advertisementApiTypes.schemas.KPool_Common_Uuid.uuid().safeParse(identifier).success) return null;
