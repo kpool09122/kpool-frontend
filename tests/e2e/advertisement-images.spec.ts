@@ -71,6 +71,37 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280, 390
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`images-${locale}-${width}.png`), fullPage: true });
 });
+for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280, 390]) test(`${locale} ${width}px: image deletion confirmation, cancel, conflict and success`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 900 }); await prepare(page, locale);
+  const t = dictionaries[locale].admin.advertisement.images;
+  let deleted = false, deletes = 0, lists = 0;
+  await page.route("**/api/advertisement/principal/me", route => route.fulfill({ json: principal(["image_read", "image_delete"]) }));
+  await page.route("**/api/advertisement/images?*", route => { lists++; return route.fulfill({ json: { images: deleted ? [] : [image], nextCursor: null } }); });
+  await page.route(`**/api/advertisement/images/${id}`, route => {
+    if (route.request().method() !== "DELETE") return route.fulfill({ contentType: "image/webp", body: webp });
+    deletes++; expect(route.request().headers()["x-xsrf-token"]).toBe("fixture-csrf");
+    if (deletes === 1) return route.fulfill({ status: 409, json: { code: "image_in_use" } });
+    deleted = true; return route.fulfill({ status: 204 });
+  });
+  await page.goto("/admin/advertisement/images");
+  const trigger = page.getByRole("button", { name: t.delete, exact: true });
+  await trigger.click();
+  const dialog = page.getByRole("dialog", { name: t.deleteTitle });
+  await expect(dialog).toHaveAccessibleDescription(t.deleteDescription);
+  await expect(dialog.getByRole("img", { name: t.thumbnail })).toHaveJSProperty("naturalWidth", 1);
+  await expect(dialog.getByRole("button", { name: t.deleteCancel })).toBeFocused();
+  expect(deletes).toBe(0);
+  await dialog.getByRole("button", { name: t.deleteCancel }).click();
+  await expect(dialog).toHaveCount(0); await expect(trigger).toBeFocused(); expect(deletes).toBe(0);
+  await trigger.click(); await dialog.getByRole("button", { name: t.delete, exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(t.imageInUse);
+  await page.screenshot({ path: testInfo.outputPath(`delete-conflict-${locale}-${width}.png`), fullPage: true });
+  await dialog.getByRole("button", { name: t.delete, exact: true }).click();
+  await expect(dialog).toHaveCount(0); await expect(page.getByText(t.empty)).toBeVisible();
+  await expect(page.getByRole("heading", { name: t.tab, exact: true })).toBeFocused();
+  expect(deletes).toBe(2); expect(lists).toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
 for (const actions of [[], ["principal_group_manage"], ["image_read"]]) test(`direct URL permission boundary ${actions.join() || "none"}`, async ({ page }) => {
   await prepare(page, "ja"); const t = dictionaries.ja.admin.advertisement.images;
   await page.route("**/api/advertisement/principal/me", route => route.fulfill({ json: principal(actions) }));
@@ -78,7 +109,7 @@ for (const actions of [[], ["principal_group_manage"], ["image_read"]]) test(`di
   await page.route("**/api/advertisement/images**", route => { reads++; return route.fulfill({ json: { images: [], nextCursor: null } }); });
   await page.goto("/admin/advertisement/images");
   if (actions.includes("image_read")) {
-    await expect(page.getByText(t.empty)).toBeVisible(); expect(reads).toBe(1); await expect(page.getByRole("button", { name: t.upload, exact: true })).toHaveCount(0);
+    await expect(page.getByText(t.empty)).toBeVisible(); expect(reads).toBe(1); await expect(page.getByRole("button", { name: t.delete, exact: true })).toHaveCount(0); await expect(page.getByRole("button", { name: t.upload, exact: true })).toHaveCount(0);
   } else {
     await expect(page.getByRole("tab", { name: t.tab })).toHaveCount(0);
     if (actions.includes("principal_group_manage")) await expect(page.getByText(t.forbidden)).toBeVisible();

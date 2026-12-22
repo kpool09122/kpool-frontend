@@ -1,6 +1,7 @@
 "use client";
 import { AccountSettingsPanel } from "@/components/Account/AccountSettingsPanel";
-import { useEffect, useRef, useState } from "react";
+import { useScopedMutation } from "../../useScopedMutation";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { requestAccountNotificationSettings } from "@/gateways/account/accountNotificationApi";
 import { isAccountBrowserApiError } from "@/gateways/account/accountBrowserApi";
@@ -27,16 +28,8 @@ function NotificationEditor() {
   } = useAccountSection();
   const { locale } = useI18n();
   const copy = t.accountNotifications;
-  const mounted = useRef(true);
   const rejectedError = useRef<unknown>(null);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   const [draft, setDraft] = useState<string[] | null>(null);
-  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [blocked, setBlocked] = useState(false);
   const [refreshRequired, setRefreshRequired] = useState(false);
@@ -57,9 +50,9 @@ function NotificationEditor() {
       accountIdentifier,
       accountPrincipalIdentifier,
     ],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       requestAccountNotificationSettings(accountIdentifier ?? "", locale).catch((error: unknown) => {
-        if (mounted.current) rejectAuthorization(error);
+        if (!signal.aborted) rejectAuthorization(error);
         return Promise.reject(error);
       }),
     enabled: Boolean(accountIdentifier && canReadNotifications && !blocked),
@@ -78,6 +71,28 @@ function NotificationEditor() {
       isAccountBrowserApiError(query.error) &&
         [401, 403].includes(query.error.accountRouteStatus),
     );
+  const { run: save, isPending: saving } = useScopedMutation(async signal => {
+    if (!accountIdentifier) return;
+    setMessage(null);
+    await requestAccountNotificationSettings(accountIdentifier, locale, {
+      recipients: selected.map(identityIdentifier => ({ identityIdentifier, channel: "email" })),
+    });
+    if (signal.aborted) return;
+    setDraft(null);
+    setRefreshRequired(true);
+    const refreshed = await query.refetch();
+    if (signal.aborted) return;
+    if (refreshed.error) {
+      rejectAuthorization(refreshed.error);
+      setMessage(copy.refreshFailed);
+    } else {
+      setRefreshRequired(false);
+      setMessage(copy.saved);
+    }
+  }, error => {
+    rejectAuthorization(error);
+    setMessage(copy.saveFailed);
+  });
   const editable = Boolean(
     canUpdateNotifications &&
       data &&
@@ -87,47 +102,6 @@ function NotificationEditor() {
       !refreshRequired &&
       !denied,
   );
-  const save = async () => {
-    if (
-      !editable ||
-      !accountIdentifier ||
-      selected.length > (data?.maxRecipients ?? 0)
-    )
-      return;
-    setSaving(true);
-    setMessage(null);
-    const result = await requestAccountNotificationSettings(
-      accountIdentifier,
-      locale,
-      {
-        recipients: selected.map((identityIdentifier) => ({
-          identityIdentifier,
-          channel: "email",
-        })),
-      },
-    )
-      .then(() => ({ ok: true as const }))
-      .catch((error: unknown) => ({ ok: false as const, error }));
-    if (!mounted.current) return;
-    if (!result.ok) {
-      rejectAuthorization(result.error);
-      setMessage(copy.saveFailed);
-      setSaving(false);
-      return;
-    }
-    setDraft(null);
-    setRefreshRequired(true);
-    const refreshed = await query.refetch();
-    if (!mounted.current) return;
-    if (refreshed.error) {
-      rejectAuthorization(refreshed.error);
-      setMessage(copy.refreshFailed);
-    } else {
-      setRefreshRequired(false);
-      setMessage(copy.saved);
-    }
-    setSaving(false);
-  };
   return (
     <AccountSettingsPanel title={copy.tab} description={copy.unavailable}>
       <div className="mt-4 space-y-4">
@@ -223,8 +197,8 @@ function NotificationEditor() {
               <button
                 className="rounded-lg border border-stroke-subtle px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-primary disabled:cursor-not-allowed disabled:opacity-50"
                 type="button"
-                disabled={!editable}
-                onClick={() => void save()}
+                disabled={!editable || selected.length > data.maxRecipients}
+                onClick={() => save()}
               >
                 {saving ? copy.saving : copy.save}
               </button>

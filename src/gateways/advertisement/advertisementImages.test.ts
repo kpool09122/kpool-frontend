@@ -1,9 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchAdvertisementImages, uploadAdvertisementImage, fetchAdvertisementImageBlob, advertisementCropPayload, validateAdvertisementFile } from "./advertisementImages";
+import { deleteAdvertisementImage, fetchAdvertisementImages, uploadAdvertisementImage, fetchAdvertisementImageBlob, advertisementCropPayload, validateAdvertisementFile } from "./advertisementImages";
 import { hasAdvertisementPermission, type AdvertisementPrincipal } from "./advertisementPrincipal";
 const id = "11111111-1111-4111-8111-111111111111";
 const image = { imageIdentifier: id, imageUrl: "https://evil.test/track", uploadedAt: "2026-12-21T01:00:00Z" };
 describe("Advertisement images gateway", () => {
+  it("deletes a validated image through the authenticated same-origin BFF", async () => {
+    const fetchAdapter = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const signal = new AbortController().signal;
+    expect(await deleteAdvertisementImage(id, { signal, fetchAdapter })).toEqual({ ok: true });
+    expect(fetchAdapter).toHaveBeenCalledWith(`/api/advertisement/images/${id}`, expect.objectContaining({ method: "DELETE", credentials: "include", cache: "no-store", signal }));
+    expect(await deleteAdvertisementImage("../foreign", { fetchAdapter })).toEqual({ ok: false, status: 404 });
+    expect(fetchAdapter).toHaveBeenCalledTimes(1);
+  });
+  it.each([401, 403, 404, 409, 419, 429, 500])("keeps delete status %s without exposing errors", async status => {
+    expect(await deleteAdvertisementImage(id, { fetchAdapter: vi.fn().mockResolvedValue(Response.json({ message: "secret" }, { status })) })).toEqual({ ok: false, status });
+  });
+  it("rejects unexpected successful delete responses and network failure", async () => {
+    expect(await deleteAdvertisementImage(id, { fetchAdapter: vi.fn().mockResolvedValue(Response.json({})) })).toEqual({ ok: false, status: 502 });
+    expect(await deleteAdvertisementImage(id, { fetchAdapter: vi.fn().mockRejectedValue(new Error("secret")) })).toEqual({ ok: false, status: 502 });
+  });
   it("reads a schema-validated cursor page using same-origin credentials and cancellation", async () => {
     const fetchAdapter = vi.fn().mockResolvedValue(Response.json({ images: [image], nextCursor: "next" }));
     const signal = new AbortController().signal;
@@ -62,6 +77,13 @@ describe("image policies", () => {
     expect(hasAdvertisementPermission(principal([allow]), id, "image_upload", "image")).toBe(false);
     expect(hasAdvertisementPermission(principal([allow], "suspended"), id, "image_read", "image")).toBe(false);
     expect(hasAdvertisementPermission(principal([allow, { ...allow, effect: "deny" }]), id, "image_read", "image")).toBe(false);
+  });
+  it("evaluates dedicated delete allow, explicit deny and inactive Principal without role inference", () => {
+    const statement = { ...allow, actions: ["image_delete"] };
+    expect(hasAdvertisementPermission(principal([statement]), id, "image_delete", "image")).toBe(true);
+    expect(hasAdvertisementPermission(principal([allow]), id, "image_delete", "image")).toBe(false);
+    expect(hasAdvertisementPermission(principal([statement, { ...statement, effect: "deny" }]), id, "image_delete", "image")).toBe(false);
+    expect(hasAdvertisementPermission(principal([statement], "suspended"), id, "image_delete", "image")).toBe(false);
   });
   it.each([
     ["eq", id, true], ["eq", [id], false], ["ne", "foreign", true], ["in", [id], true], ["not_in", [id], false], ["eq", "{accountId}", false],

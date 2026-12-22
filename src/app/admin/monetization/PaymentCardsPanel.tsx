@@ -1,6 +1,8 @@
 "use client";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useScopedMutation } from "../useScopedMutation";
+import { useRedirectRecovery } from "./useRedirectRecovery";
+import { useRef, useState } from "react";
 import { Dialog } from "radix-ui";
 import { Cross2Icon } from "@radix-ui/react-icons";
 import {
@@ -81,15 +83,16 @@ export function PaymentCardsPanel({
     "payment_method_delete",
   );
   const [denied, setDenied] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<keyof PaymentCardsLabels | null>(null);
-  const [pending, setPending] = useState<CardOperation | null>(null);
+  const [feedback, setMessage] = useState<keyof PaymentCardsLabels | null>(null);
+  const { pending, setPending, restored } = useRedirectRecovery(
+    "card", scope, key => readCardRecovery(key)?.operation ?? null,
+  );
+  const message = feedback ?? (restored ? "resumeDescription" : null);
   const [verification, setVerification] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [stripe, setStripe] = useState<ReturnType<typeof loadStripe> | null>(
     null,
   );
-  const operation = useRef({ alive: false, busy: false });
   const addButton = useRef<HTMLButtonElement>(null);
   const list = useQuery({
     queryKey: ["payment-cards", scope, sessionVersion],
@@ -101,21 +104,6 @@ export function PaymentCardsPanel({
   const listNeedsVerification = list.data?.ok === false
     && list.data.status === 401
     && list.data.code === "recent_authentication_required";
-  useEffect(() => {
-    const token = { alive: true, busy: false };
-    operation.current = token;
-    // Restore browser-only, non-secret redirect recovery after hydration.
-    void Promise.resolve().then(() => {
-      const recovery = readCardRecovery(scope);
-      if (token.alive && recovery) {
-        setPending(recovery.operation);
-        setMessage("resumeDescription");
-      }
-    });
-    return () => {
-      token.alive = false;
-    };
-  }, [scope]);
   const failure = (result: CardFailure, fallback: keyof PaymentCardsLabels) => {
     if (
       result.status === 403 ||
@@ -133,10 +121,10 @@ export function PaymentCardsPanel({
       setMessage(null);
     } else setMessage(fallback);
   };
-  const refresh = async (committed?: "saved" | "alreadyRegistered" | "deleted") => {
-    const token = operation.current;
+  type Commit = "saved" | "alreadyRegistered" | "deleted";
+  const refresh = async (signal: AbortSignal, committed?: Commit) => {
     const result = await list.refetch();
-    if (!token.alive) return;
+    if (signal.aborted) return;
     if (result.data?.ok) setMessage(committed ?? null);
     else if (result.data)
       failure(
@@ -148,11 +136,18 @@ export function PaymentCardsPanel({
             : "failed",
       );
   };
-  const run = async (action: CardOperation) => {
-    const token = operation.current;
+  type CardAction = CardOperation | { kind: "verify" } | { kind: "refresh"; committed?: Commit };
+  const { run, runAsync, isPending: busy } = useScopedMutation(async (signal, command: CardAction) => {
+    if (command.kind === "refresh") return refresh(signal, command.committed);
+    if (command.kind === "verify") {
+      const result = await list.refetch();
+      if (signal.aborted) return;
+      setVerification(false);
+      if (!result.data?.ok) return;
+    }
+    const action = command.kind === "verify" ? pending : command;
     if (
-      !token.alive ||
-      token.busy ||
+      !action ||
       denied ||
       !readable ||
       (action.kind === "delete" ? !deletable : !writable)
@@ -160,7 +155,6 @@ export function PaymentCardsPanel({
       return;
     setMessage(null);
     setPending(null);
-    setDeleting(null);
     setVerification(false);
     if (action.kind === "prepare") {
       clearCardRecovery();
@@ -170,21 +164,17 @@ export function PaymentCardsPanel({
         return;
       }
       setStripe(loadStripe(key).catch(() => {
-        if (token.alive) setMessage("stripeFailed");
+        if (!signal.aborted) setMessage("stripeFailed");
         return null;
       }));
       return;
     }
-    token.busy = true;
-    setBusy(true);
     if (action.kind === "complete") setStripe(null);
     const result = action.kind === "complete"
       ? await paymentCardsApi.complete(action.identifier)
       : await paymentCardsApi.delete(action.identifier);
-    if (!token.alive) return;
+    if (signal.aborted) return;
     if (!result.ok) {
-      token.busy = false;
-      setBusy(false);
       if (action.kind === "complete" || result.code === "recent_authentication_required") {
         setPending(action);
       } else {
@@ -197,12 +187,8 @@ export function PaymentCardsPanel({
       return;
     }
     clearCardRecovery();
-    await refresh(action.kind === "delete" ? "deleted" : "saved");
-    if (token.alive) {
-      token.busy = false;
-      setBusy(false);
-    }
-  };
+    await refresh(signal, action.kind === "delete" ? "deleted" : "saved");
+  });
   // Never render cached private cards after an auth failure or a revoked read grant.
   const listDenied =
     !listNeedsVerification && !list.data?.ok
@@ -224,13 +210,7 @@ export function PaymentCardsPanel({
             verificationMessage={t.stepUpRequired}
             returnTo="payment-cards"
             beforeRedirect={() => !pending || saveCardRecovery(scope, pending)}
-            onVerified={async () => {
-              const token = operation.current;
-              const result = await list.refetch();
-              if (!token.alive) return;
-              setVerification(false);
-              if (result.data?.ok && pending) await run(pending);
-            }}
+            onVerified={() => runAsync({ kind: "verify" })}
           />
         </div>
       </AccountSettingsPanel>
@@ -258,7 +238,7 @@ export function PaymentCardsPanel({
           type="button"
           className={primaryButton}
           disabled={busy || !!stripe || !!pending || list.isFetching || !list.data?.ok}
-          onClick={() => void run({ kind: "prepare" })}
+          onClick={() => run({ kind: "prepare" })}
         >
           {t.add}
         </button>
@@ -274,7 +254,7 @@ export function PaymentCardsPanel({
                 type="button"
                 className="mt-3 rounded-lg border border-status-danger px-4 py-2 transition hover:bg-status-danger/10 disabled:opacity-60"
                 disabled={busy || list.isFetching}
-                onClick={() => void refresh()}
+                onClick={() => run({ kind: "refresh" })}
               >
                 {t.retry}
               </button>
@@ -327,7 +307,7 @@ export function PaymentCardsPanel({
             <button
               type="button"
               className={button}
-              onClick={() => void run(pending)}
+              onClick={() => run(pending)}
             >
               {pending.kind === "complete" ? t.retryCompletion : t.resume}
             </button>
@@ -350,12 +330,11 @@ export function PaymentCardsPanel({
               t={t}
               disabled={busy}
               stripeLoadFailed={message === "stripeFailed"}
-              isCurrent={() => operation.current.alive && !denied}
               onComplete={(identifier) => run({ kind: "complete", identifier })}
               onPrepareFailure={(result) => {
                 setStripe(null);
                 if (result.status === 409 && result.code === "payment_method_already_exists") {
-                  void refresh("alreadyRegistered");
+                  run({ kind: "refresh", committed: "alreadyRegistered" });
                   return;
                 }
                 if (result.code === "recent_authentication_required") {
@@ -402,9 +381,10 @@ export function PaymentCardsPanel({
                   <button
                     type="button"
                     className="rounded-lg bg-status-danger px-4 py-2 text-sm font-semibold text-surface-raised transition hover:brightness-105"
-                    onClick={() =>
-                      void run({ kind: "delete", identifier: cardToDelete.paymentMethodIdentifier })
-                    }
+                    onClick={() => {
+                      setDeleting(null);
+                      run({ kind: "delete", identifier: cardToDelete.paymentMethodIdentifier });
+                    }}
                   >
                     {t.remove}
                   </button>
@@ -452,7 +432,6 @@ function SecureCardForm({
   t,
   disabled,
   stripeLoadFailed,
-  isCurrent,
   onComplete,
   onPrepareFailure,
   onClose,
@@ -461,7 +440,6 @@ function SecureCardForm({
   t: PaymentCardsLabels;
   disabled: boolean;
   stripeLoadFailed: boolean;
-  isCurrent: () => boolean;
   onComplete: (identifier: string) => unknown;
   onPrepareFailure: (failure: CardFailure) => void;
   onClose: () => void;
@@ -469,10 +447,8 @@ function SecureCardForm({
 }) {
   const stripe = useStripe();
   const elements = useElements();
-  const [busy, setBusy] = useState(false);
   const [fields, setFields] = useState<Partial<Record<CardField, CardFieldChange>>>({});
   const [loadFailed, setLoadFailed] = useState(false);
-  const [confirmationFailed, setConfirmationFailed] = useState(false);
   const [cardOptions] = useState(() => {
     const theme = getComputedStyle(document.documentElement);
     return {
@@ -487,69 +463,44 @@ function SecureCardForm({
     };
   });
   const preparation = useRef<CardRegistrationPreparation | null>(null);
-  const lock = useRef(false);
-  const alive = useRef(false);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
+  const allFieldsComplete = fields.number?.complete && fields.expiry?.complete && fields.cvc?.complete;
+  const registration = useScopedMutation(async signal => {
+    if (!stripe || !elements || !allFieldsComplete || disabled) return;
+    const card = elements.getElement("cardNumber");
+    if (!card) return;
+    if (!preparation.current) {
+      const paymentMethod = await stripe.createPaymentMethod({ type: "card", card });
+      if (signal.aborted) return;
+      if (paymentMethod.error || !paymentMethod.paymentMethod) return "failed";
+
+      const prepared = await paymentCardsApi.prepare(paymentMethod.paymentMethod.id);
+      if (signal.aborted) return;
+      if (!prepared.ok) {
+        onPrepareFailure(prepared);
+        return;
+      }
+      // Retry confirmation of the same card while this form stays open.
+      preparation.current = prepared.data;
+    }
+    const { clientSecret, setupIntentIdentifier } = preparation.current;
+    const result = await stripe.confirmCardSetup(clientSecret);
+    if (signal.aborted) return;
+    if (result.error || result.setupIntent?.status !== "succeeded" || result.setupIntent.id !== setupIntentIdentifier) {
+      return "failed";
+    }
+    onComplete(setupIntentIdentifier);
+  });
+  const busy = registration.isPending;
+  const confirmationFailed = registration.isError || registration.data === "failed";
   const changeField = (field: CardField, { complete, error }: CardFieldChange) => {
-    if (!lock.current) preparation.current = null;
+    if (!registration.isRunning()) preparation.current = null;
     setFields((current) => ({ ...current, [field]: { complete, error: error && { message: error.message } } }));
   };
   const inputOptions = { ...cardOptions, disabled: busy || disabled };
-  const allFieldsComplete = fields.number?.complete && fields.expiry?.complete && fields.cvc?.complete;
   const fieldError = fields.number?.error?.message ?? fields.expiry?.error?.message ?? fields.cvc?.error?.message;
-  const submit = async () => {
-    if (!stripe || !elements || !allFieldsComplete || lock.current || disabled || !isCurrent())
-      return;
-    const card = elements.getElement("cardNumber");
-    if (!card) return;
-    lock.current = true;
-    setBusy(true);
-    setConfirmationFailed(false);
-    await Promise.resolve()
-      .then(async () => {
-        if (!preparation.current) {
-          const paymentMethod = await stripe.createPaymentMethod({ type: "card", card });
-          if (!alive.current || !isCurrent()) return;
-          if (paymentMethod.error || !paymentMethod.paymentMethod) {
-            setConfirmationFailed(true);
-            return;
-          }
-
-          const prepared = await paymentCardsApi.prepare(paymentMethod.paymentMethod.id);
-          if (!alive.current || !isCurrent()) return;
-          if (!prepared.ok) {
-            onPrepareFailure(prepared);
-            return;
-          }
-          // Retry confirmation of the same card while this form stays open.
-          preparation.current = prepared.data;
-        }
-
-        const { clientSecret, setupIntentIdentifier } = preparation.current;
-        const result = await stripe.confirmCardSetup(clientSecret);
-        if (!alive.current || !isCurrent()) return;
-        if (!result.error && result.setupIntent?.status === "succeeded" && result.setupIntent.id === setupIntentIdentifier) {
-          await onComplete(setupIntentIdentifier);
-        } else {
-          setConfirmationFailed(true);
-        }
-      })
-      .catch(() => {
-        if (alive.current && isCurrent()) setConfirmationFailed(true);
-      })
-      .finally(() => {
-        lock.current = false;
-        if (alive.current) setBusy(false);
-      });
-  };
   return (
     <Dialog.Root open modal={false} onOpenChange={(open) => {
-      if (!open && !lock.current && !disabled) onClose();
+      if (!open && !registration.isRunning() && !disabled) onClose();
     }}>
       <Dialog.Portal>
         {/* Stripe can open a separate 3DS dialog outside this portal. */}
@@ -609,7 +560,7 @@ function SecureCardForm({
               type="button"
               className={primaryButton}
               disabled={!stripe || !elements || !allFieldsComplete || busy || disabled || loadFailed || stripeLoadFailed}
-              onClick={() => void submit()}
+              onClick={() => registration.run()}
             >
               {busy || disabled ? t.busy : t.save}
             </button>

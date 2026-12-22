@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, POST } from "./images/route";
-import { GET as bytes } from "./images/[imageIdentifier]/route";
+import { DELETE, GET as bytes } from "./images/[imageIdentifier]/route";
 const id = "11111111-1111-4111-8111-111111111111";
 const image = { imageIdentifier: id, imageUrl: `/api/v1/advertisement/images/${id}`, uploadedAt: "2026-12-21T00:00:00Z" };
 const fetcher = vi.fn();
@@ -11,6 +11,38 @@ const request = (method = "GET", query = "", body: unknown = { base64EncodedImag
 beforeEach(() => { vi.stubEnv("KPOOL_ADVERTISEMENT_API_BASE_URL", "http://backend.test"); vi.stubGlobal("fetch", fetcher); fetcher.mockReset(); });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 describe("Advertisement image BFF", () => {
+  const context = { params: Promise.resolve({ imageIdentifier: id }) };
+  it.each(["http://backend.test", "http://backend.test/api/v1/advertisement/"])("deletes via the real API prefix with no body or caller account: %s", async base => {
+    vi.stubEnv("KPOOL_ADVERTISEMENT_API_BASE_URL", base);
+    fetcher.mockResolvedValue(new Response(null, { status: 204, headers: { "set-cookie": "session=rotated" } }));
+    const response = await DELETE(request("DELETE", "?accountIdentifier=foreign"), context);
+    expect(response.status).toBe(204); expect(await response.text()).toBe("");
+    expect(response.headers.get("cache-control")).toContain("no-store"); expect(response.headers.get("set-cookie")).toContain("rotated");
+    expect(fetcher).toHaveBeenCalledWith(`http://backend.test/api/v1/advertisement/images/${id}`, expect.objectContaining({ method: "DELETE", headers: expect.objectContaining({ Cookie: "session=A", "Accept-Language": "ko", "X-XSRF-TOKEN": "csrf" }), cache: "no-store", redirect: "manual" }));
+    expect(fetcher.mock.calls[0][1].body).toBeUndefined();
+  });
+  it("guards delete session, origin, CSRF, identifier and configuration before fetching", async () => {
+    for (const [headers, status] of [[{ cookie: "" }, 401], [{ origin: "https://evil.test" }, 403], [{ "sec-fetch-site": "cross-site" }, 403], [{ "x-xsrf-token": "" }, 419]] as const) {
+      expect((await DELETE(request("DELETE", "", {}, headers), context)).status).toBe(status);
+    }
+    expect((await DELETE(request("DELETE"), { params: Promise.resolve({ imageIdentifier: "../foreign" }) })).status).toBe(404);
+    vi.stubEnv("KPOOL_ADVERTISEMENT_API_BASE_URL", ""); expect((await DELETE(request("DELETE"), context)).status).toBe(503);
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it.each([401, 403, 404, 409, 419, 422, 429, 500])("masks delete error %s and preserves cookies", async status => {
+    fetcher.mockResolvedValue(Response.json({ code: "image_in_use", message: "SQL secret", trace: ["private"] }, { status, headers: { "set-cookie": "session=rotated" } }));
+    const response = await DELETE(request("DELETE"), context);
+    expect(response.status).toBe(status); expect(await response.json()).toEqual({ message: "Advertisement is temporarily unavailable." });
+    expect(response.headers.get("set-cookie")).toContain("rotated");
+  });
+  it("rejects unexpected delete success, redirects and network errors", async () => {
+    for (const status of [200, 302]) {
+      fetcher.mockResolvedValue(new Response(null, { status, headers: { "set-cookie": "session=rotated" } }));
+      const response = await DELETE(request("DELETE"), context);
+      expect(response.status).toBe(502); expect(response.headers.get("set-cookie")).toContain("rotated");
+    }
+    fetcher.mockRejectedValue(new Error("secret")); expect((await DELETE(request("DELETE"), context)).status).toBe(502);
+  });
   it.each(["http://backend.test", "http://backend.test/api/v1/advertisement/"])("lists scoped images with only allowed pagination, %s", async base => {
     vi.stubEnv("KPOOL_ADVERTISEMENT_API_BASE_URL", base);
     fetcher.mockResolvedValue(Response.json({ images: [image], nextCursor: "next" }));
