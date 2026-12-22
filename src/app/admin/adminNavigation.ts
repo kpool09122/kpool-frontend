@@ -36,7 +36,9 @@ export function getAdminNavigation(
     || advertisementState?.status === "missing"
     || (advertisementState?.status === "available"
       && (canShowAdvertisementPrincipalGroupManagement(advertisementState.principal, accountIdentifier)
-        || hasAdvertisementPermission(advertisementState.principal, accountIdentifier, "image_read", "image")));
+        || hasAdvertisementPermission(advertisementState.principal, accountIdentifier, "image_read", "image")
+        || hasAdvertisementPermission(advertisementState.principal, accountIdentifier, "advertisement_read", "advertisement")
+        || hasAdvertisementPermission(advertisementState.principal, accountIdentifier, "advertisement_create", "advertisement")));
   const monetizationAvailable = monetizationState === undefined
     || monetizationState?.status === "missing"
     || (monetizationState?.status === "available"
