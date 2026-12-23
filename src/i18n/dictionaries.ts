@@ -1,3 +1,4 @@
+import { advertisementRecordText } from "./advertisementRecordText";
 import type { Locale } from "./locales";
 import { oauthConsentDictionaries } from "./oauthConsent";
 import { analyzeReportDictionaries } from "./analyzeReports";
@@ -438,6 +439,7 @@ const ja = {
     accountSettingsMenu: "アカウント設定",
     advertisementMenu: "広告",
     advertisement: {
+      records: advertisementRecordText.ja,
       images: {
         "tab": "画像アップロード",
         "delete": "削除",
@@ -2140,6 +2142,7 @@ const en: typeof ja = {
     accountSettingsMenu: "Account settings",
     advertisementMenu: "Advertising",
     advertisement: {
+      records: advertisementRecordText.en,
       images: {
         "tab": "Image uploads",
         "delete": "Delete",
@@ -3843,6 +3846,7 @@ const ko: typeof ja = {
     accountSettingsMenu: "계정 설정",
     advertisementMenu: "광고",
     advertisement: {
+      records: advertisementRecordText.ko,
       images: {
         "tab": "이미지 업로드",
         "delete": "삭제",

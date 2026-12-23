@@ -5,15 +5,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useI18n } from "@/i18n/I18nProvider";
 import { fetchAllTranslationSetMasterSearch } from "@/gateways/wiki/translationSetMasterSearchBrowserApi";
 
-export function AnalyzeWikiSelect({
+export function WikiSearchSelect({
   label,
+  labelClassName = "text-xs",
   disabled,
   initialSelection,
   mode = "translationSet",
+  onSelectionChange,
 }: {
   label: string;
+  labelClassName?: string;
   disabled: boolean;
   mode?: "translationSet" | "wiki";
+  onSelectionChange?: (identifier: string | null) => void;
   initialSelection?: {
     translationSetIdentifier: string;
     wikiIdentifier?: string;
@@ -31,7 +35,7 @@ export function AnalyzeWikiSelect({
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(initialSelection ?? null);
   const results = useQuery({
-    queryKey: ["admin", "analyze", "wiki-search", locale, searchKeyword],
+    queryKey: ["admin", "wiki-search", locale, searchKeyword],
     queryFn: ({ signal }) =>
       fetchAllTranslationSetMasterSearch({
         keyword: searchKeyword,
@@ -80,6 +84,7 @@ export function AnalyzeWikiSelect({
   };
   const clear = () => {
     setSelected(null);
+    onSelectionChange?.(null);
     setKeyword("");
     setSearchKeyword("");
     setOpen(false);
@@ -99,7 +104,7 @@ export function AnalyzeWikiSelect({
         }
       }}
     >
-      <label htmlFor={inputId} className="block text-xs">
+      <label htmlFor={inputId} className={`block ${labelClassName}`}>
         {label}
       </label>
       <div className="mt-1 flex gap-1.5">
@@ -119,6 +124,7 @@ export function AnalyzeWikiSelect({
             onChange={(event) => {
               setKeyword(event.currentTarget.value);
               setSelected(null);
+              if (selected) onSelectionChange?.(null);
               setSearchKeyword("");
               setOpen(false);
             }}
@@ -215,6 +221,7 @@ export function AnalyzeWikiSelect({
                         wikiIdentifier: item.wikiIdentifier,
                         name: item.name,
                       });
+                      onSelectionChange?.(item.identifier);
                       setKeyword(item.name);
                       setSearchKeyword("");
                       setOpen(false);

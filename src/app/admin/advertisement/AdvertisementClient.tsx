@@ -5,6 +5,7 @@ import { AdminSectionTabs } from "../AdminSectionTabs";
 import { adminQueryKeys } from "../queryKeys";
 import { usePrincipalAccess } from "../principal-groups/usePrincipalAccess";
 import { usePrincipalGroupEditor } from "../principal-groups/usePrincipalGroupEditor";
+import { AdvertisementsPanel } from "./AdvertisementsPanel";
 import { AdvertisementImagesPanel } from "./AdvertisementImagesPanel";
 import { AdvertisementGroupPanel } from "./AdvertisementGroupPanel";
 import { usePrincipalActivation } from "../usePrincipalActivation";
@@ -39,19 +40,24 @@ function AdvertisementWorkspace({ scope }: { scope: string }) {
   const showPrincipalGroups = state?.status === "available"
     && canShowAdvertisementPrincipalGroupManagement(state.principal, accountIdentifier);
   const showImages = state?.status === "available" && hasAdvertisementPermission(state.principal, accountIdentifier, "image_read", "image");
+  const canRead = state?.status === "available" && hasAdvertisementPermission(state.principal, accountIdentifier, "advertisement_read", "advertisement");
+  const canCreate = state?.status === "available" && hasAdvertisementPermission(state.principal, accountIdentifier, "advertisement_create", "advertisement");
+  const recordsPath = "/admin/advertisement/advertisements";
+  const isRecordsPath = pathname === recordsPath || pathname.startsWith(`${recordsPath}/`);
   const imagesPath = "/admin/advertisement/images";
   const groupsPath = "/admin/advertisement/principal-groups";
   const tabs = [
+    ...(canRead || canCreate ? [{ id: "records", label: t.records.tab, href: recordsPath }] : []),
     ...(showImages ? [{ id: "images", label: t.images.tab, href: imagesPath }] : []),
     ...(showPrincipalGroups ? [{ id: "principalGroups", label: admin.wikiPrincipalGroupManagementTab, href: groupsPath }] : []),
   ];
   const isGroupsPath = pathname === groupsPath;
-  const activeTab = pathname === imagesPath ? "images" : (tabs.find(tab => tab.href === pathname) ?? tabs[0])?.id;
+  const activeTab = isRecordsPath ? "records" : pathname === imagesPath ? "images" : (tabs.find(tab => tab.href === pathname) ?? tabs[0])?.id;
   const showImagePanel = activeTab === "images";
   const editor = usePrincipalGroupEditor({
     scope,
     queryKey: adminQueryKeys.advertisement.groups(access.accountIdentifier, access.actorIdentifier, access.sessionVersion),
-    enabled: showPrincipalGroups && !showImagePanel,
+    enabled: showPrincipalGroups && activeTab === "principalGroups",
     fetchList: () => fetchAdvertisementGroups({ fallback: t.loadFailed }),
     saveList: payload => saveAdvertisementGroups(payload, t.saveFailed),
     refreshAccess: access.refreshAccess,
@@ -76,7 +82,7 @@ function AdvertisementWorkspace({ scope }: { scope: string }) {
   return <section aria-label={admin.advertisementMenu} className="min-w-0 space-y-5">
     {tabs.length > 0 ? <AdminSectionTabs label={admin.advertisementMenu} activeTab={activeTab} tabs={tabs} /> : null}
     {!showPrincipalGroups && editor.state.success ? <p role="status">{editor.state.success}</p> : null}
-    {showImagePanel ? (showImages ? <AdvertisementImagesPanel key={`${scope}:${hasAdvertisementPermission(state.principal, accountIdentifier, "image_upload", "image")}:${hasAdvertisementPermission(state.principal, accountIdentifier, "image_delete", "image")}`} scope={scope} canDelete={hasAdvertisementPermission(state.principal, accountIdentifier, "image_delete", "image")} canUpload={hasAdvertisementPermission(state.principal, accountIdentifier, "image_upload", "image")} /> : <p role="alert">{t.images.forbidden}</p>) : showPrincipalGroups ? <AdvertisementGroupPanel editor={editor} t={admin} /> : <div className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
+    {activeTab === "records" ? <AdvertisementsPanel key={`${scope}:${canRead}:${canCreate}:${showImages}`} scope={scope} canRead={canRead} canCreate={canCreate} canReadImages={showImages} /> : showImagePanel ? (showImages ? <AdvertisementImagesPanel key={`${scope}:${hasAdvertisementPermission(state.principal, accountIdentifier, "image_upload", "image")}:${hasAdvertisementPermission(state.principal, accountIdentifier, "image_delete", "image")}`} scope={scope} canDelete={hasAdvertisementPermission(state.principal, accountIdentifier, "image_delete", "image")} canUpload={hasAdvertisementPermission(state.principal, accountIdentifier, "image_upload", "image")} /> : <p role="alert">{t.images.forbidden}</p>) : showPrincipalGroups ? <AdvertisementGroupPanel editor={editor} t={admin} /> : <div className="rounded-lg border border-stroke-subtle bg-surface-raised p-6 shadow-soft">
       <p role={state.principal.status === "active" ? "status" : "alert"}>{state.principal.status === "active" ? t.active : t.stopped}</p>
       <p className="mt-3 text-sm leading-7 text-text-muted">{isGroupsPath && state.principal.status === "active" && !canManageAdvertisement(state.principal, accountIdentifier) ? t.noPermission : t.description}</p>
     </div>}

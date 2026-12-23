@@ -12,7 +12,7 @@ import { AdvertisementImageUploadDialog } from "./AdvertisementImageUploadDialog
 type ImageText = ReturnType<typeof useAdmin>["t"]["advertisement"]["images"];
 
 // Blobs are local to this mounted account/session workspace, never shared image caches.
-function AdvertisementThumbnail({ identifier, t }: { identifier: string; t: ImageText }) {
+export function AdvertisementThumbnail({ identifier, t }: { identifier: string; t: ImageText }) {
   const [source, setSource] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {

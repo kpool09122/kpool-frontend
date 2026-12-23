@@ -7,7 +7,7 @@ import { getAnalyzeReport } from "@/gateways/analyze/analyzeReports";
 import { useAdmin } from "../AdminProvider";
 import { latestReportingDay } from "./reportingPeriod";
 import { AnalyzeDetailLocation } from "./AnalyzeDetailLocation";
-import { AnalyzeWikiSelect } from "./AnalyzeWikiSelect";
+import { WikiSearchSelect } from "../WikiSearchSelect";
 import { CountryGlobe } from "./CountryGlobe";
 import type { CountryGlobeMetric } from "./countryColorScale";
 import { MetricCard } from "./MetricCard";
@@ -194,7 +194,7 @@ export function AnalyzeDashboard({
             max={latestReportingDay()}
           />
         </label>
-        <AnalyzeWikiSelect label={t.target} disabled={busy} initialSelection={formConditions.translationSetIdentifier ? { translationSetIdentifier: formConditions.translationSetIdentifier, name: formConditions.wikiName || t.selectedWiki } : undefined} />
+        <WikiSearchSelect label={t.target} disabled={busy} initialSelection={formConditions.translationSetIdentifier ? { translationSetIdentifier: formConditions.translationSetIdentifier, name: formConditions.wikiName || t.selectedWiki } : undefined} />
         <label className="min-w-0 text-xs">
           {t.language}
           <select
