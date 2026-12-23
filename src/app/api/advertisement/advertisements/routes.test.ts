@@ -25,6 +25,7 @@ it.each([401,403,404,422,500])("masks upstream %i details and keeps cookies", as
 it("rejects invalid payload, UUID, query, missing session, CSRF and cross origin without fetch", async () => {
  const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
  expect((await POST(request("POST", { ...payload, destinationUrl: "javascript:alert(1)" }))).status).toBe(422);
+ expect((await POST(request("POST", { ...payload, mobileImageIdentifier: undefined }))).status).toBe(422);
  expect((await POST(request("POST", { ...payload, mobileImageIdentifier: "invalid" }))).status).toBe(422);
  expect((await POST(request("POST", payload, { origin: "https://evil.test" }))).status).toBe(403);
  expect((await POST(request("POST", payload, { "x-xsrf-token": "" }))).status).toBe(419);

@@ -39,7 +39,7 @@ const CreateAdvertisementRequest = z
   .object({
     wikiIdentifier: KPool_Common_Uuid.uuid(),
     imageIdentifier: KPool_Common_Uuid.uuid(),
-    mobileImageIdentifier: KPool_Common_Uuid.uuid().optional(),
+    mobileImageIdentifier: KPool_Common_Uuid.uuid(),
     destinationUrl: z.string().url(),
     cpc: z.number().int().gte(20),
     budget: z.number().int().gte(20),
@@ -290,7 +290,7 @@ const endpoints = makeApi([
     method: "post",
     path: "/advertisements",
     alias: "AdvertisementOperations_createAdvertisement",
-    description: `Create an unpublished advertisement, not a request or delivery. Requires active direct membership of the selected corporation Account, active Advertisement Principal and fresh advertisement_create permission (initially Administrator only). Account and actor are resolved by the server. Wiki must exist. imageIdentifier is the desktop image; optional mobileImageIdentifier defaults to that image. Both images must belong to the corporation. A missing or foreign image or a missing Wiki returns 404; permission failure returns 403; invalid URL, USD-cent amounts or period return 422. Stop/resume cannot activate an unpublished advertisement. Existing approved advertisements retain their active/stopped behavior. Editing, submission and initial publication are out of scope.`,
+    description: `Create an unpublished advertisement, not a request or delivery. Requires active direct membership of the selected corporation Account, active Advertisement Principal and fresh advertisement_create permission (initially Administrator only). Account and actor are resolved by the server. Wiki must exist. imageIdentifier is the desktop image and mobileImageIdentifier is the mobile image. Both fields are required. Both images must belong to the corporation. A missing or foreign image or a missing Wiki returns 404; permission failure returns 403; invalid URL, USD-cent amounts or period return 422. Stop/resume cannot activate an unpublished advertisement. Existing approved advertisements retain their active/stopped behavior. Editing, submission and initial publication are out of scope.`,
     requestFormat: "json",
     parameters: [
       {
