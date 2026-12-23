@@ -1,12 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { AnalyzeWikiSelect } from "./AnalyzeWikiSelect";
+import { WikiSearchSelect } from "./WikiSearchSelect";
 const search = vi.hoisted(() => vi.fn());
 vi.mock("@/gateways/wiki/translationSetMasterSearchBrowserApi", () => ({ fetchAllTranslationSetMasterSearch: search }));
 const item = { translationSetIdentifier: "11111111-1111-4111-8111-111111111111", displayWiki: { name: "TWICE", slug: "gr-twice" } };
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
-const show = () => render(<QueryClientProvider client={new QueryClient()}><form><AnalyzeWikiSelect label="Wiki" disabled={false} /></form><button>Outside</button></QueryClientProvider>);
+const show = () => render(<QueryClientProvider client={new QueryClient()}><form><WikiSearchSelect label="Wiki" disabled={false} /></form><button>Outside</button></QueryClientProvider>);
 it("supports keyboard results, Escape dismissal, selection and clearing without a second selected-name row", async () => {
   search.mockResolvedValue({ translationSetMasters: [item] });
   const { container } = show();

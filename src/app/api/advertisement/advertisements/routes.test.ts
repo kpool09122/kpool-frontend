@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { GET, POST } from "./route";
 import { GET as detail } from "./[identifier]/route";
 const id = "33333333-3333-4333-8333-333333333333";
-const payload = { wikiIdentifier: id, imageIdentifier: id, destinationUrl: "https://example.com", cpc: 20, budget: 500, startsAt: "2026-12-23T00:00:00Z", endsAt: "2026-12-24T00:00:00Z", autoRenew: true };
+const payload = { wikiIdentifier: id, imageIdentifier: id, mobileImageIdentifier: "44444444-4444-4444-8444-444444444444", destinationUrl: "https://example.com", cpc: 20, budget: 500, startsAt: "2026-12-23T00:00:00Z", endsAt: "2026-12-24T00:00:00Z", autoRenew: true };
 const request = (method = "GET", body?: unknown, headers: Record<string,string> = {}) => new NextRequest("http://localhost/api/advertisement/advertisements?accountIdentifier=foreign&cursor=a%2Bb", { method, headers: { cookie: "session=secret", "accept-language": "ja", "x-xsrf-token": "csrf", "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 beforeEach(() => { vi.stubEnv("KPOOL_ADVERTISEMENT_API_BASE_URL", "https://backend.test"); });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
@@ -25,6 +25,7 @@ it.each([401,403,404,422,500])("masks upstream %i details and keeps cookies", as
 it("rejects invalid payload, UUID, query, missing session, CSRF and cross origin without fetch", async () => {
  const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
  expect((await POST(request("POST", { ...payload, destinationUrl: "javascript:alert(1)" }))).status).toBe(422);
+ expect((await POST(request("POST", { ...payload, mobileImageIdentifier: "invalid" }))).status).toBe(422);
  expect((await POST(request("POST", payload, { origin: "https://evil.test" }))).status).toBe(403);
  expect((await POST(request("POST", payload, { "x-xsrf-token": "" }))).status).toBe(419);
  expect((await GET(request("GET", undefined, { cookie: "" }))).status).toBe(401);
@@ -34,7 +35,7 @@ it("rejects invalid payload, UUID, query, missing session, CSRF and cross origin
 });
 it("returns complete saved detail through the full configured prefix", async () => {
  vi.stubEnv("KPOOL_ADVERTISEMENT_API_BASE_URL", "https://backend.test/api/v1/advertisement/");
- const body = { ...payload, advertisementIdentifier: id, imageUrl: "https://backend.test/image", status: "unpublished" };
+ const body = { ...payload, advertisementIdentifier: id, wikiName: "TWICE", imageUrl: "https://backend.test/image", mobileImageUrl: "https://backend.test/mobile-image", status: "unpublished" };
  const fetch = vi.fn().mockResolvedValue(Response.json(body)); vi.stubGlobal("fetch", fetch);
  const response = await detail(request(), { params: Promise.resolve({ identifier: id }) });
  expect(response.status).toBe(200); expect(await response.json()).toEqual(body);

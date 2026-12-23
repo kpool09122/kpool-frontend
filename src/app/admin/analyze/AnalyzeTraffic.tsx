@@ -9,7 +9,7 @@ import {
   latestReportingDay,
   validReportingPeriod,
 } from "./reportingPeriod";
-import { AnalyzeWikiSelect } from "./AnalyzeWikiSelect";
+import { WikiSearchSelect } from "../WikiSearchSelect";
 import { TrafficOverview } from "./TrafficOverview";
 
 export function AnalyzeTraffic({
@@ -123,7 +123,7 @@ export function AnalyzeTraffic({
             className={inputClass}
           />
         </label>
-        <AnalyzeWikiSelect
+        <WikiSearchSelect
           label={t.target}
           disabled={false}
           mode="wiki"

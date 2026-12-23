@@ -23,8 +23,11 @@ const AdvertisementSummary = z
   .object({
     advertisementIdentifier: KPool_Common_Uuid.uuid(),
     wikiIdentifier: KPool_Common_Uuid.uuid(),
+    wikiName: z.string().nullable(),
     imageIdentifier: KPool_Common_Uuid.uuid(),
     imageUrl: z.string(),
+    mobileImageIdentifier: KPool_Common_Uuid.uuid(),
+    mobileImageUrl: z.string(),
     cpc: z.number().int().gte(20),
     budget: z.number().int().gte(20),
     startsAt: z.string().datetime({ offset: true }),
@@ -36,6 +39,7 @@ const CreateAdvertisementRequest = z
   .object({
     wikiIdentifier: KPool_Common_Uuid.uuid(),
     imageIdentifier: KPool_Common_Uuid.uuid(),
+    mobileImageIdentifier: KPool_Common_Uuid.uuid().optional(),
     destinationUrl: z.string().url(),
     cpc: z.number().int().gte(20),
     budget: z.number().int().gte(20),
@@ -286,7 +290,7 @@ const endpoints = makeApi([
     method: "post",
     path: "/advertisements",
     alias: "AdvertisementOperations_createAdvertisement",
-    description: `Create an unpublished advertisement, not a request or delivery. Requires active direct membership of the selected corporation Account, active Advertisement Principal and fresh advertisement_create permission (initially Administrator only). Account and actor are resolved by the server. Wiki must exist; image must belong to that corporation. Missing or foreign image and missing Wiki return 404; permission failure returns 403; invalid URL, USD-cent amounts or period return 422. Stop/resume cannot activate an unpublished advertisement. Existing approved advertisements retain their active/stopped behavior. Editing, submission and initial publication are out of scope.`,
+    description: `Create an unpublished advertisement, not a request or delivery. Requires active direct membership of the selected corporation Account, active Advertisement Principal and fresh advertisement_create permission (initially Administrator only). Account and actor are resolved by the server. Wiki must exist. imageIdentifier is the desktop image; optional mobileImageIdentifier defaults to that image. Both images must belong to the corporation. A missing or foreign image or a missing Wiki returns 404; permission failure returns 403; invalid URL, USD-cent amounts or period return 422. Stop/resume cannot activate an unpublished advertisement. Existing approved advertisements retain their active/stopped behavior. Editing, submission and initial publication are out of scope.`,
     requestFormat: "json",
     parameters: [
       {
@@ -345,7 +349,7 @@ const endpoints = makeApi([
     method: "get",
     path: "/advertisements/:advertisementIdentifier",
     alias: "AdvertisementOperations_getAdvertisement",
-    description: `Return saved settings of an advertisement in the server-resolved corporation Account, including unpublished, active and stopped advertisements. Requires active direct Account membership, active Advertisement Principal and fresh advertisement_read permission, shared with listing (initially Administrator only). No Account or Principal input is accepted. Insufficient permission returns 403 before looking up the advertisement; absent or foreign advertisements return 404. An unenrolled Principal returns 404 at context resolution. Wiki identification is wikiIdentifier; amounts are USD cents. imageUrl refers to the existing corporation-scoped image API and requires image_read separately. Does not include review history or delivery statistics.`,
+    description: `Return saved settings of an advertisement in the server-resolved corporation Account, including unpublished, active and stopped advertisements. Requires active direct Account membership, active Advertisement Principal and fresh advertisement_read permission, shared with listing (initially Administrator only). No Account or Principal input is accepted. Insufficient permission returns 403 before looking up the advertisement; absent or foreign advertisements return 404. An unenrolled Principal returns 404 at context resolution. The selected Wiki is identified by wikiIdentifier and displayed using wikiName. Amounts are USD cents. imageUrl refers to the existing corporation-scoped image API and requires image_read separately. Does not include review history or delivery statistics.`,
     requestFormat: "json",
     parameters: [
       {

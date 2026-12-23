@@ -12,7 +12,7 @@ export const advertisementCreateSchema = advertisementApiTypes.schemas.CreateAdv
 export const advertisementDetailSchema = advertisementApiTypes.schemas.AdvertisementDetail.extend(advertisementApiTypes.schemas.CreateAdvertisementRequest.pick({ destinationUrl: true, autoRenew: true }).shape);
 export type Advertisement = z.infer<typeof advertisementDetailSchema>;
 export type AdvertisementSummary = z.infer<typeof advertisementApiTypes.schemas.AdvertisementSummary>;
-export type AdvertisementForm = { wikiIdentifier: string; imageIdentifier: string; destinationUrl: string; cpc: string; budget: string; startsAt: string; endsAt: string; autoRenew: boolean };
+export type AdvertisementForm = { wikiIdentifier: string; imageIdentifier: string; mobileImageIdentifier: string; destinationUrl: string; cpc: string; budget: string; startsAt: string; endsAt: string; autoRenew: boolean };
 const cents = (value: string) => /^\d{1,12}(\.\d{1,2})?$/.test(value) ? Number(value.split(".")[0]) * 100 + Number((value.split(".")[1] ?? "").padEnd(2, "0")) : NaN;
 export const parseAdvertisementForm = (form: AdvertisementForm) => {
   const starts = new Date(form.startsAt), ends = new Date(form.endsAt);

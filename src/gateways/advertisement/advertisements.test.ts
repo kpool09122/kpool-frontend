@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAdvertisement, fetchAdvertisements, fetchAdvertisement, parseAdvertisementForm } from "./advertisements";
 const id = "33333333-3333-4333-8333-333333333333";
-const form = { wikiIdentifier: id, imageIdentifier: id, destinationUrl: "https://example.com", cpc: "0.20", budget: "12.34", startsAt: "2026-12-23T00:00", endsAt: "2026-12-24T00:00", autoRenew: true };
-const item = { advertisementIdentifier: id, wikiIdentifier: id, imageIdentifier: id, imageUrl: "https://untrusted.test", cpc: 20, budget: 1234, startsAt: "2026-12-23T00:00:00Z", endsAt: "2026-12-24T00:00:00Z", status: "unpublished", destinationUrl: "https://example.com", autoRenew: true };
+const mobileImageIdentifier = "44444444-4444-4444-8444-444444444444";
+const form = { wikiIdentifier: id, imageIdentifier: id, mobileImageIdentifier, destinationUrl: "https://example.com", cpc: "0.20", budget: "12.34", startsAt: "2026-12-23T00:00", endsAt: "2026-12-24T00:00", autoRenew: true };
+const item = { advertisementIdentifier: id, wikiIdentifier: id, wikiName: "TWICE", imageIdentifier: id, imageUrl: "https://untrusted.test", mobileImageIdentifier, mobileImageUrl: "https://untrusted.test/mobile", cpc: 20, budget: 1234, startsAt: "2026-12-23T00:00:00Z", endsAt: "2026-12-24T00:00:00Z", status: "unpublished", destinationUrl: "https://example.com", autoRenew: true };
 describe("advertisements gateway", () => {
   it("converts exact USD decimals to cents without rounding user input", () => {
-    expect(parseAdvertisementForm(form)).toMatchObject({ cpc: 20, budget: 1234, autoRenew: true });
+    expect(parseAdvertisementForm(form)).toMatchObject({ cpc: 20, budget: 1234, autoRenew: true, imageIdentifier: id, mobileImageIdentifier });
     expect(parseAdvertisementForm(form)?.startsAt).toMatch(/T\d{2}:\d{2}:\d{2}Z$/);
-    for (const change of [{ cpc: "0.199" }, { cpc: "5.00", budget: "4.99" }, { budget: "1e2" }, { destinationUrl: "javascript:alert(1)" }, { destinationUrl: "not a URL" }, { endsAt: form.startsAt }, { wikiIdentifier: "bad" }]) expect(parseAdvertisementForm({ ...form, ...change })).toBeNull();
+    for (const change of [{ cpc: "0.199" }, { cpc: "5.00", budget: "4.99" }, { budget: "1e2" }, { destinationUrl: "javascript:alert(1)" }, { destinationUrl: "not a URL" }, { endsAt: form.startsAt }, { wikiIdentifier: "bad" }, { mobileImageIdentifier: "" }]) expect(parseAdvertisementForm({ ...form, ...change })).toBeNull();
   });
   it("creates using generated schema and only forwards allowed fields", async () => {
     const fetchAdapter = vi.fn().mockResolvedValue(Response.json({ advertisementIdentifier: id }));
