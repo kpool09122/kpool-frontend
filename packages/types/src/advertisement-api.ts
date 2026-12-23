@@ -48,6 +48,18 @@ const CreateAdvertisementRequest = z
     autoRenew: z.boolean(),
   })
   .passthrough();
+const UpdateAdvertisementRequest = z
+  .object({
+    imageIdentifier: KPool_Common_Uuid.uuid(),
+    mobileImageIdentifier: KPool_Common_Uuid.uuid(),
+    destinationUrl: z.string().url(),
+    cpc: z.number().int().gte(20),
+    budget: z.number().int().gte(20),
+    startsAt: z.string().datetime({ offset: true }),
+    endsAt: z.string().datetime({ offset: true }),
+    autoRenew: z.boolean(),
+  })
+  .passthrough();
 const AdvertisementDetail = AdvertisementSummary;
 const UploadImageRequest = z
   .object({ base64EncodedImage: z.string().max(6990508) })
@@ -127,6 +139,7 @@ const PrincipalPolicyStatement = z
         "image_delete",
         "advertisement_create",
         "advertisement_read",
+        "advertisement_update",
       ])
     ),
     resourceTypes: z.array(
@@ -162,6 +175,7 @@ export const schemas = {
   KPool_Common_ProblemDetails,
   AdvertisementSummary,
   CreateAdvertisementRequest,
+  UpdateAdvertisementRequest,
   AdvertisementDetail,
   UploadImageRequest,
   UploadedImage,
@@ -183,7 +197,7 @@ const endpoints = makeApi([
     method: "post",
     path: "/activation",
     alias: "ActivationOperations_activateAdvertisement",
-    description: `Explicitly enable Advertisement for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires an active corporation Account and active direct membership. All members join Default with General; Account Owners also join Owners with Owner and Administrator with Administrator (image read/upload/delete and advertisement create/read). All activations prepare the Administrator group but do not add general members to it. Duplicate enrollment returns 409 without restoring status or permissions. Does not register an advertiser, review documents, register cards or authorize ad publication.`,
+    description: `Explicitly enable Advertisement for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires an active corporation Account and active direct membership. All members join Default with General; Account Owners also join Owners with Owner and Administrator with Administrator (image read/upload/delete and advertisement create/read/update). All activations prepare the Administrator group but do not add general members to it. Duplicate enrollment returns 409 without restoring status or permissions. Does not register an advertiser, review documents, register cards or authorize ad publication.`,
     requestFormat: "json",
     response: PrincipalSummary,
     errors: [
@@ -290,7 +304,7 @@ const endpoints = makeApi([
     method: "post",
     path: "/advertisements",
     alias: "AdvertisementOperations_createAdvertisement",
-    description: `Create an unpublished advertisement, not a request or delivery. Requires active direct membership of the selected corporation Account, active Advertisement Principal and fresh advertisement_create permission (initially Administrator only). Account and actor are resolved by the server. Wiki must exist. imageIdentifier is the desktop image and mobileImageIdentifier is the mobile image. Both fields are required. Both images must belong to the corporation. A missing or foreign image or a missing Wiki returns 404; permission failure returns 403; invalid URL, USD-cent amounts or period return 422. Stop/resume cannot activate an unpublished advertisement. Existing approved advertisements retain their active/stopped behavior. Editing, submission and initial publication are out of scope.`,
+    description: `Create an unpublished advertisement, not a request or delivery. Requires active direct membership of the selected corporation Account, active Advertisement Principal and fresh advertisement_create permission (initially Administrator only). Account and actor are resolved by the server. Wiki must exist. imageIdentifier is the desktop image and mobileImageIdentifier is the mobile image. Both fields are required. Both images must belong to the corporation. A missing or foreign image or a missing Wiki returns 404; permission failure returns 403; invalid URL, USD-cent amounts or period return 422. Stop/resume cannot activate an unpublished advertisement. Existing approved advertisements retain their active/stopped behavior. Submission and initial publication are out of scope.`,
     requestFormat: "json",
     parameters: [
       {
@@ -316,6 +330,87 @@ const endpoints = makeApi([
       {
         status: 404,
         description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "patch",
+    path: "/advertisements/:advertisementIdentifier",
+    alias: "AdvertisementOperations_updateAdvertisement",
+    description: `Directly update only an unpublished advertisement without any pending review request in the server-resolved corporation Account. Requires active direct membership, active Advertisement Principal and fresh advertisement_update permission (initially Administrator only). Does not require advertisement_read, advertisement_create or image_read. All editable fields are required and validated together using creation constraints, including corporation ownership of both images, HTTP(S) URL, USD-cent CPC/budget and a valid UTC contract period. Preserves identifier, Account, Wiki and unpublished status; creates no review request. Returns the updated advertisement. Permission failure returns 403; missing/foreign advertisement or image returns 404; active/stopped advertisements or pending review return 409; invalid input returns 422.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "body",
+        type: "Body",
+        schema: UpdateAdvertisementRequest,
+      },
+      {
+        name: "advertisementIdentifier",
+        type: "Path",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: z
+      .object({
+        advertisementIdentifier: KPool_Common_Uuid.uuid(),
+        wikiIdentifier: KPool_Common_Uuid.uuid(),
+        imageIdentifier: KPool_Common_Uuid.uuid(),
+        mobileImageIdentifier: KPool_Common_Uuid.uuid(),
+        destinationUrl: z.string().url(),
+        cpc: z.number().int().gte(20),
+        budget: z.number().int().gte(20),
+        startsAt: z.string().datetime({ offset: true }),
+        endsAt: z.string().datetime({ offset: true }),
+        autoRenew: z.boolean(),
+        status: z.literal("unpublished"),
+      })
+      .passthrough(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 404,
+        description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 409,
+        description: `The request conflicts with the current state of the server.`,
         schema: KPool_Common_ProblemDetails,
       },
       {
