@@ -22,6 +22,14 @@ it.each([401,403,404,422,500])("masks upstream %i details and keeps cookies", as
  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ trace: "secret", message: "private" }, { status, headers: { "set-cookie": "session=rotated" } })));
  const response = await POST(request("POST", payload)); expect(response.status).toBe(status); expect(await response.text()).not.toMatch(/secret|private/); expect(response.headers.get("set-cookie")).toContain("rotated");
 });
+it.each(["POST", "PATCH"] as const)("forwards public %s validation errors and rotated cookies", async method => {
+ const validation = { detail: "予算を見直してください。", errors: { budget: ["予算を見直してください。"] } };
+ vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ ...validation, trace: "secret", message: "private" }, { status: 422, headers: { "set-cookie": "session=rotated" } })));
+ const response = await (method === "POST" ? POST(request(method, payload)) : PATCH(request(method, payload), { params: Promise.resolve({ identifier: id }) }));
+ expect(response.status).toBe(422);
+ expect(await response.json()).toEqual(validation);
+ expect(response.headers.get("set-cookie")).toContain("rotated");
+});
 it("rejects invalid payload, UUID, query, missing session, CSRF and cross origin without fetch", async () => {
  const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
  expect((await POST(request("POST", { ...payload, destinationUrl: "javascript:alert(1)" }))).status).toBe(422);

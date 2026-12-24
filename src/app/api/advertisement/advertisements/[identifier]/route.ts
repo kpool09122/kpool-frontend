@@ -26,7 +26,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     }
     const parsed = advertisementUpdateSchema.safeParse(JSON.parse(text + decoder.decode()));
     if (!parsed.success) return json({ message: advertisementUnavailable }, 422);
-    return forwardAdvertisement(request, `/advertisements/${identifier}`, advertisementUpdatedSchema, "PATCH", parsed.data);
+    return forwardAdvertisement(request, `/advertisements/${identifier}`, advertisementUpdatedSchema, "PATCH", parsed.data, { includeValidationErrors: true });
   } catch { return json({ message: advertisementUnavailable }, 422); }
 }
 

@@ -11,6 +11,7 @@ const principal = (actions: string[]) => ({ principalIdentifier: id, identityIde
 const item = { advertisementIdentifier: id, wikiIdentifier: id, wikiName: "TWICE", imageIdentifier: id, imageUrl: "https://untrusted.example/never-request", mobileImageIdentifier, mobileImageUrl: "https://untrusted.example/never-request/mobile", cpc: 20, budget: 1234, startsAt: "2026-12-23T00:00:00Z", endsAt: "2026-12-24T00:00:00Z", status: "unpublished", destinationUrl: "https://example.com/campaign", autoRenew: true };
 const webp = Buffer.from("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=", "base64");
 async function prepare(page: Page, locale: Locale, actions = ["advertisement_read", "advertisement_create", "image_read", "image_upload", "principal_group_manage"]) {
+  await page.clock.setFixedTime(new Date("2026-12-21T12:00:00Z"));
   await page.context().addCookies([["kpool-mock-account-policy", "update"], ["kpool-mock-account-status", "active"], ["kpool-locale", locale], ["XSRF-TOKEN", "fixture-csrf"]].map(([name,value]) => ({ name,value,domain: "127.0.0.1",path: "/" })));
   await page.route("**/api/identity/auth/me", route => route.fulfill({ json: { ...identity, language: locale } }));
   await page.route("**/api/advertisement/principal/me", route => route.fulfill({ json: principal(actions) }));
@@ -44,7 +45,7 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]
   });
   await page.route("**/api/advertisement/advertisements", route => {
     posts++; const payload = route.request().postDataJSON(); expect(payload.wikiIdentifier).toBe(item.wikiIdentifier); expect(payload.imageIdentifier).toBe(id); expect(payload.mobileImageIdentifier).toBe(mobileImageIdentifier); expect(payload.cpc).toBe(20); expect(payload.budget).toBe(1234); expect(payload.autoRenew).toBe(true); expect(payload).not.toHaveProperty("accountIdentifier"); expect(route.request().headers()["x-xsrf-token"]).toBe("fixture-csrf");
-    if (posts === 1) return route.fulfill({ status: 422, json: {} });
+    if (posts === 1) return route.fulfill({ status: 422, json: { detail: text.validation.endBeforeStart } });
     saved = true; return route.fulfill({ status: 201, json: { advertisementIdentifier: id } });
   });
   await page.route(`**/api/advertisement/advertisements/${id}`, route => route.fulfill({ json: item }));
@@ -53,12 +54,29 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]
   await expect(page.getByRole("tab", { name: t.images.tab })).toBeVisible();
   await expect(page.getByRole("tab", { name: dictionaries[locale].admin.wikiPrincipalGroupManagementTab })).toBeVisible();
   await page.getByRole("link", { name: text.create }).click();
+  await expect(page.getByRole("group", { name: text.image, exact: true })).toBeVisible();
+  const createHeader = page.getByRole("region", { name: text.createTitle, exact: true }).locator("header");
+  const submit = createHeader.getByRole("button", { name: text.createDraft, exact: true });
+  await expect(createHeader.getByRole("link", { name: text.back, exact: true }).or(submit)).toHaveText([text.back, text.createDraft]);
   const wikiSearch = page.getByRole("combobox", { name: text.targetWiki });
   await wikiSearch.fill("TWICE");
   await wikiSearch.press("Enter");
   await page.getByRole("option", { name: `TWICE ${locale}` }).click();
+  await expect(page.getByLabel(text.starts, { exact: true })).toHaveAttribute("step", "60");
+  await expect(page.getByLabel(text.ends, { exact: true })).toHaveAttribute("step", "60");
+  const startsAt = page.getByLabel(text.starts, { exact: true });
+  const endsAt = page.getByLabel(text.ends, { exact: true });
+  await expect(endsAt).toBeDisabled();
+  await startsAt.fill("2026-12-20T00:00");
+  expect(await startsAt.evaluate(input => (input as HTMLInputElement).validity.rangeUnderflow)).toBe(true);
+  await startsAt.fill("2026-12-23T00:00");
+  await expect(endsAt).toHaveAttribute("min", "2026-12-23T00:01");
+  await expect(endsAt).toHaveAttribute("max", "2027-01-23T00:00");
+  await endsAt.fill("2026-12-23T00:00");
+  expect(await endsAt.evaluate(input => (input as HTMLInputElement).validity.rangeUnderflow)).toBe(true);
+  await endsAt.fill("2027-01-23T00:01");
+  expect(await endsAt.evaluate(input => (input as HTMLInputElement).validity.rangeOverflow)).toBe(true);
   for (const [label,value] of [[text.destination,item.destinationUrl],[text.cpc,"0.20"],[text.budget,"12.34"],[text.starts,"2026-12-23T00:00"],[text.ends,"2026-12-24T00:00"]]) await page.getByLabel(label, { exact: true }).fill(value);
-  const submit = page.getByRole("button", { name: text.createDraft, exact: true });
   await page.getByRole("radio", { name: text.desktopImage }).first().check();
   await expect(submit).toBeDisabled();
   const mobile = page.getByRole("radio", { name: text.mobileImage }).last();
@@ -66,7 +84,8 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]
   await page.getByLabel(text.autoRenew).check();
   await expect(page.getByRole("img", { name: t.images.thumbnail })).toHaveCount(2);
   await expect(page.getByRole("img", { name: t.images.thumbnail }).first()).toHaveJSProperty("naturalWidth",1);
-  await submit.click(); await expect(page.getByText(text.invalid)).toBeVisible();
+  await submit.click();
+  await expect(page.getByRole("region", { name: text.createTitle, exact: true }).getByRole("alert")).toHaveText(text.validation.endBeforeStart);
   await expect(page.getByLabel(text.destination)).toHaveValue(item.destinationUrl);
   await expect(wikiSearch).toHaveValue("TWICE");
   await expect(mobile).toBeChecked();
@@ -80,7 +99,7 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]
   await page.getByRole("heading", { name: text.detail }).scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`advertisement-${locale}-${width}.png`), fullPage: true });
-  await page.getByRole("link", { name: text.back }).click(); await expect(page.getByRole("link", { name: item.wikiName })).toHaveAttribute("href", `/admin/advertisement/advertisements/${id}`);
+  await page.getByRole("link", { name: text.backToList }).click(); await expect(page.getByRole("link", { name: item.wikiName })).toHaveAttribute("href", `/admin/advertisement/advertisements/${id}`);
   await expect(page.getByRole("row", { name: new RegExp(item.wikiName) }).getByRole("cell")).toHaveCount(5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: t.images.more }).click(); await expect(page.getByRole("link", { name: "MISAMO" })).toHaveAttribute("href", `/admin/advertisement/advertisements/${next}`); await expect(page.getByText(text.stopped, { exact: true })).toBeVisible();
@@ -97,9 +116,10 @@ test("read-only direct detail, forbidden refetch and create denied", async ({ pa
   status = 403; await page.goto(`/admin/advertisement/advertisements/${id}`); await expect(page.getByText(t.forbidden)).toBeVisible(); await expect(page.getByText(item.destinationUrl)).toHaveCount(0);
 });
 
-for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]) test(`${locale} ${width}px: edit, cancel, save conflict retry, delete cancellation and confirmation`, async ({ page }, testInfo) => {
+for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]) test(`${locale} ${width}px: leave edit without saving, save conflict retry, delete cancellation and confirmation`, async ({ page }, testInfo) => {
  await page.setViewportSize({ width, height: 900 });
  await prepare(page, locale, ["advertisement_read", "advertisement_update", "advertisement_delete", "image_read"]);
+ await page.clock.setFixedTime(new Date("2026-12-24T12:00:00Z"));
  const text = dictionaries[locale].admin.advertisement.records;
  let current = { ...item }, patches = 0, deletes = 0, removed = false, lists = 0;
  // Existing selections need not appear in the first page of the image library.
@@ -121,27 +141,55 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]
   return route.fulfill({ json: current });
  });
  await page.goto("/admin/advertisement/advertisements"); await page.getByRole("link", { name: "TWICE", exact: true }).click();
+ const header = page.getByRole("region", { name: text.detail, exact: true }).locator("header").filter({ has: page.getByRole("heading", { name: text.detail, exact: true }) });
+ const headerActions = header.getByRole("link", { name: text.backToList, exact: true })
+  .or(header.getByRole("button", { name: text.edit, exact: true }))
+  .or(header.getByRole("button", { name: text.delete, exact: true }));
+ await expect(headerActions).toHaveText([text.backToList, text.edit, text.delete]);
+ expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+ await page.getByRole("button", { name: text.edit, exact: true }).click();
+ const editor = page.getByRole("region", { name: text.editTitle, exact: true });
+ const editHeader = editor.locator("header");
+ const save = editHeader.getByRole("button", { name: text.save, exact: true });
+ await expect(editHeader.getByRole("heading", { name: text.editTitle, exact: true })).toBeVisible();
+ await expect(editHeader.getByRole("link", { name: text.backToList, exact: true }).or(save)).toHaveText([text.backToList, text.save]);
+ await expect(editor.locator(":scope > form")).toBeVisible();
+ await expect(editor.getByLabel(text.starts, { exact: true })).toHaveAttribute("step", "60");
+ await expect(editor.getByLabel(text.ends, { exact: true })).toHaveAttribute("step", "60");
+ await expect(editor.getByLabel(text.ends, { exact: true })).toHaveAttribute("min", /T\d{2}:\d{2}$/);
+ await expect(editor.getByLabel(text.ends, { exact: true })).toHaveAttribute("max", /T\d{2}:\d{2}$/);
+ await expect(page.getByLabel(text.destination)).toHaveValue(item.destinationUrl);
+ const wikiSearch = editor.getByRole("combobox", { name: text.targetWiki });
+ await expect(wikiSearch).toHaveValue(item.wikiName);
+ await expect(wikiSearch).toBeDisabled();
+ await expect(page.getByRole("button", { name: text.cancel, exact: true })).toHaveCount(0);
+ await page.getByLabel(text.destination).fill("https://unsaved.example.com");
+ await page.getByRole("link", { name: text.backToList, exact: true }).click();
+ await expect(page).toHaveURL(/\/admin\/advertisement\/advertisements$/);
+ expect(patches).toBe(0);
+ await page.getByRole("link", { name: "TWICE", exact: true }).click();
  await page.getByRole("button", { name: text.edit, exact: true }).click();
  await expect(page.getByLabel(text.destination)).toHaveValue(item.destinationUrl);
- await expect(page.getByRole("combobox", { name: text.targetWiki })).toHaveCount(0);
- await page.getByRole("button", { name: text.cancel, exact: true }).click(); expect(patches).toBe(0);
- await page.getByRole("button", { name: text.edit, exact: true }).click();
  await page.getByLabel(text.destination).fill("https://updated.example.com");
  await expect(page.getByRole("radio")).toHaveCount(2);
- await expect(page.getByRole("img", { name: dictionaries[locale].admin.advertisement.images.thumbnail })).toHaveCount(3);
- await page.getByRole("button", { name: text.save, exact: true }).click(); await expect(page.getByText(text.conflict)).toBeVisible();
+ const imagePicker = editor.getByRole("group", { name: text.image, exact: true });
+ await expect(imagePicker.getByRole("img", { name: dictionaries[locale].admin.advertisement.images.thumbnail })).toHaveCount(1);
+ await expect(editor.locator("figcaption")).toHaveCount(0);
+ await save.click(); await expect(page.getByText(text.conflict)).toBeVisible();
  await expect(page.getByLabel(text.destination)).toHaveValue("https://updated.example.com");
- await page.getByRole("button", { name: text.save, exact: true }).click();
+ await save.click();
  await expect(page.getByText("https://updated.example.com", { exact: true })).toBeVisible();
- await page.getByRole("link", { name: text.back }).click();
- await expect.poll(() => lists).toBeGreaterThan(1); await page.getByRole("link", { name: "TWICE", exact: true }).click();
+ const beforeReturn = lists;
+ await page.getByRole("link", { name: text.backToList }).click();
+ await expect.poll(() => lists).toBeGreaterThan(beforeReturn); await page.getByRole("link", { name: "TWICE", exact: true }).click();
  await expect(page.getByText("https://updated.example.com", { exact: true })).toBeVisible();
  await page.getByRole("button", { name: text.delete, exact: true }).click();
  await expect(page.getByRole("dialog")).toContainText(text.deleteDescription);
  await page.getByRole("button", { name: text.cancel, exact: true }).click(); expect(deletes).toBe(0);
  await expect(page.getByRole("button", { name: text.delete, exact: true })).toBeFocused();
  await page.getByRole("button", { name: text.delete, exact: true }).click();
- await expect(page.getByRole("dialog")).toContainText("TWICE");
+ await expect(page.getByRole("dialog")).not.toContainText(item.wikiName);
+ await expect(page.getByRole("dialog")).not.toContainText(current.destinationUrl);
  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
  await page.screenshot({ path: testInfo.outputPath(`advertisement-delete-${locale}-${width}.png`), fullPage: true });
  const beforeDelete = lists;

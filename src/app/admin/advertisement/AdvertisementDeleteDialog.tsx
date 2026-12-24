@@ -8,9 +8,9 @@ import { useAdmin } from "../AdminProvider";
 import { useScopedMutation } from "../useScopedMutation";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { getAdminAccountScope } from "../accountScope";
-import { deleteAdvertisement, type Advertisement } from "@/gateways/advertisement/advertisements";
+import { deleteAdvertisement } from "@/gateways/advertisement/advertisements";
 
-export function AdvertisementDeleteDialog({ item, scope, onClose, returnFocus }: { item: Advertisement; scope: string; onClose: () => void; returnFocus: RefObject<HTMLButtonElement | null> }) {
+export function AdvertisementDeleteDialog({ identifier, scope, onClose, returnFocus }: { identifier: string; scope: string; onClose: () => void; returnFocus: RefObject<HTMLButtonElement | null> }) {
   const { t, currentIdentity } = useAdmin(); const text = t.advertisement.records;
   const router = useRouter(); const client = useQueryClient();
   const session = useAuthStore.getState().sessionVersion;
@@ -20,10 +20,10 @@ export function AdvertisementDeleteDialog({ item, scope, onClose, returnFocus }:
       return !signal.aborted && auth.identity && getAdminAccountScope(auth.identity) === getAdminAccountScope(currentIdentity) && auth.sessionVersion === session;
     };
     if (!isCurrent()) return;
-    const result = await deleteAdvertisement(item.advertisementIdentifier, { signal });
+    const result = await deleteAdvertisement(identifier, { signal });
     if (!isCurrent()) return;
     if (!result.ok) return result.status;
-    client.removeQueries({ queryKey: ["advertisement-records", scope, "detail", item.advertisementIdentifier], exact: true });
+    client.removeQueries({ queryKey: ["advertisement-records", scope, "detail", identifier], exact: true });
     void client.invalidateQueries({ queryKey: ["advertisement-records", scope, "list"] });
     router.push("/admin/advertisement/advertisements");
   });
@@ -36,8 +36,6 @@ export function AdvertisementDeleteDialog({ item, scope, onClose, returnFocus }:
         onEscapeKeyDown={event => { if (isRunning()) event.preventDefault(); }} onPointerDownOutside={event => { if (isRunning()) event.preventDefault(); }}>
         <Dialog.Title className="text-xl font-semibold">{text.deleteTitle}</Dialog.Title>
         <Dialog.Description className="my-4 text-sm">{text.deleteDescription}</Dialog.Description>
-        <p className="wrap-anywhere">{text.targetWiki}: {item.wikiName?.trim() || text.unknownWiki}</p>
-        <p className="wrap-anywhere">{item.destinationUrl}</p>
         {isError || status !== undefined ? <p role="alert" className="my-4">{denied ? text.mutationForbidden : status === 409 ? text.conflict : status === 404 ? text.missing : text.deleteFailed}</p> : null}
         <div className="mt-5 flex justify-end gap-3">
           <button type="button" autoFocus disabled={isPending} className="rounded-lg border border-stroke-subtle px-4 py-2 disabled:opacity-60" onClick={onClose}>{text.cancel}</button>

@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { getAdvertisementApiBaseUrl, groupsSchema, membersSchema, advertisementUnavailable } from "@/gateways/advertisement/advertisementPrincipal";
 import { getCsrfForwardHeaders } from "@/gateways/support/csrfForwardHeaders";
 import { readApiErrorBody } from "@/gateways/support/apiError";
+import { advertisementValidationErrorSchema } from "@/gateways/advertisement/advertisements";
 export const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 export const validateSession = (request: NextRequest, mutation = false) => {
   if (!request.headers.get("cookie")) return json({ message: advertisementUnavailable }, 401);
@@ -24,7 +25,7 @@ export const withCookies = (response: NextResponse, upstream: Response) => {
   for (const cookie of upstream.headers.getSetCookie()) response.headers.append("Set-Cookie", cookie);
   return response;
 };
-export const forwardAdvertisement = async (request: NextRequest, path: string, schema: z.ZodType, method: "GET" | "POST" | "PATCH" | "DELETE" = "GET", body?: unknown) => {
+export const forwardAdvertisement = async (request: NextRequest, path: string, schema: z.ZodType, method: "GET" | "POST" | "PATCH" | "DELETE" = "GET", body?: unknown, { includeValidationErrors = false } = {}) => {
   const rejected = validateSession(request, method !== "GET");
   if (rejected) return rejected;
   const base = getAdvertisementApiBaseUrl();
@@ -34,6 +35,12 @@ export const forwardAdvertisement = async (request: NextRequest, path: string, s
     if (method === "DELETE" && upstream.status === 204) return withCookies(new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } }), upstream);
     const payload = await readApiErrorBody(upstream);
     if (!upstream.ok) {
+      if (includeValidationErrors && upstream.status === 422) {
+        const validation = advertisementValidationErrorSchema.safeParse(payload);
+        if (validation.success && (validation.data.detail || validation.data.errors)) {
+          return withCookies(json(validation.data, upstream.status), upstream);
+        }
+      }
       // Only machine-readable, public conflicts survive this boundary. No debug message/trace.
       const code = payload && typeof payload === "object" && "code" in payload && ["last_active_manager", "principal_status_change_forbidden"].includes(String(payload.code)) ? payload.code : undefined;
       return withCookies(json({ message: advertisementUnavailable, ...(code ? { code } : {}) }, upstream.status >= 400 ? upstream.status : 502), upstream);
