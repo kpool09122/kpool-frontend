@@ -76,24 +76,6 @@ export function AdvertisementsPanel(props: Permissions) {
     {props.canRead ? <AdvertisementList scope={props.scope} /> : <p role="alert">{text.forbidden}</p>}
   </section>;
 }
-function AdvertisementPreviews({ item }: { item: AdvertisementSummary }) {
-  const { t } = useAdmin();
-  return (
-    <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-      {imageFields.map(({ key, label }) => (
-        <figure key={key} className="min-w-0 overflow-hidden rounded-lg border border-stroke-subtle bg-surface-base">
-          <figcaption className="border-b border-stroke-subtle px-3 py-2 text-sm font-semibold">
-            {t.advertisement.records[label]}
-          </figcaption>
-          <div className="p-3">
-            <AdvertisementThumbnail key={item[key]} identifier={item[key]} t={t.advertisement.images} />
-          </div>
-        </figure>
-      ))}
-    </div>
-  );
-}
-
 function AdvertisementStatus({ status }: { status: AdvertisementSummary["status"] }) {
   const { t } = useAdmin();
   return <span className="inline-flex shrink-0 rounded-full border border-stroke-subtle bg-surface-base px-3 py-1 text-xs font-semibold text-text-strong">{t.advertisement.records[status]}</span>;
@@ -216,10 +198,7 @@ function AdvertisementDetail({ identifier, ...props }: Permissions & { identifie
           </div>
           <AdvertisementStatus status={item.status} />
         </div>
-        <div className={`grid min-w-0 items-start gap-5${props.canReadImages ? " lg:grid-cols-2" : ""}`}>
-          <AdvertisementFacts item={item} />
-          {props.canReadImages ? <AdvertisementPreviews item={item} /> : null}
-        </div>
+        <AdvertisementFacts item={item} />
       </div>
     );
   }
@@ -252,7 +231,7 @@ function AdvertisementFormEditor({ scope, canReadImages, item, initialValues, on
     const startsAt = localDateTime(seed.startsAt); const endsAt = localDateTime(seed.endsAt);
     const start = new Date(startsAt); const end = new Date(endsAt);
     const keepPeriod = !!item || (start >= new Date() && end > start && end <= advertisementEndLimit(start));
-    return { wikiIdentifier: seed.wikiIdentifier, imageIdentifier: seed.imageIdentifier, mobileImageIdentifier: seed.mobileImageIdentifier, destinationUrl: seed.destinationUrl, cpc: (seed.cpc / 100).toFixed(2), budget: (seed.budget / 100).toFixed(2), startsAt: keepPeriod ? startsAt : "", endsAt: keepPeriod ? endsAt : "", autoRenew: seed.autoRenew };
+    return { wikiIdentifier: item?.wikiIdentifier ?? "", imageIdentifier: seed.imageIdentifier, mobileImageIdentifier: seed.mobileImageIdentifier, destinationUrl: seed.destinationUrl, cpc: (seed.cpc / 100).toFixed(2), budget: (seed.budget / 100).toFixed(2), startsAt: keepPeriod ? startsAt : "", endsAt: keepPeriod ? endsAt : "", autoRenew: seed.autoRenew };
   });
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<{ status: number; messages?: string[] } | null>(null);
@@ -339,9 +318,9 @@ function AdvertisementFormEditor({ scope, canReadImages, item, initialValues, on
             labelClassName="text-base"
             mode="wiki"
             disabled={!!item || saving || saveDenied}
-            initialSelection={seed ? {
-              wikiIdentifier: seed.wikiIdentifier,
-              name: seed.wikiName?.trim() || text.unknownWiki,
+            initialSelection={item ? {
+              wikiIdentifier: item.wikiIdentifier,
+              name: item.wikiName?.trim() || text.unknownWiki,
             } : undefined}
             onSelectionChange={item ? undefined : (identifier) => change("wikiIdentifier", identifier ?? "")}
           />
@@ -370,7 +349,6 @@ function AdvertisementFormEditor({ scope, canReadImages, item, initialValues, on
         ))}
       </div>
       <fieldset className="min-w-0 space-y-3"><legend>{text.image}</legend>
-        {initialValues && canReadImages ? <AdvertisementPreviews item={{ ...initialValues, imageIdentifier: form.imageIdentifier, mobileImageIdentifier: form.mobileImageIdentifier }} /> : null}
         {!canReadImages ? <p role="alert">{text.imageForbidden}</p> : <>
           {images.isPending ? <p role="status">{t.advertisement.images.loading}</p> : null}
           {images.isError ? <div role="alert"><p>{imageDenied ? t.advertisement.images.forbidden : t.advertisement.images.loadFailed}</p><button type="button" className={button} disabled={images.isFetching} onClick={() => { void images.refetch(); }}>{t.advertisement.retry}</button></div> : null}
