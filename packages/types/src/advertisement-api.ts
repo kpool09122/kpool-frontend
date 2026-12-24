@@ -140,6 +140,7 @@ const PrincipalPolicyStatement = z
         "advertisement_create",
         "advertisement_read",
         "advertisement_update",
+        "advertisement_delete",
       ])
     ),
     resourceTypes: z.array(
@@ -197,7 +198,7 @@ const endpoints = makeApi([
     method: "post",
     path: "/activation",
     alias: "ActivationOperations_activateAdvertisement",
-    description: `Explicitly enable Advertisement for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires an active corporation Account and active direct membership. All members join Default with General; Account Owners also join Owners with Owner and Administrator with Administrator (image read/upload/delete and advertisement create/read/update). All activations prepare the Administrator group but do not add general members to it. Duplicate enrollment returns 409 without restoring status or permissions. Does not register an advertiser, review documents, register cards or authorize ad publication.`,
+    description: `Explicitly enable Advertisement for the original authenticated identity and current effective Account. No identity or account input is accepted. Requires an active corporation Account and active direct membership. All members join Default with General; Account Owners also join Owners with Owner and Administrator with Administrator (image read/upload/delete and advertisement create/read/update/delete). All activations prepare the Administrator group but do not add general members to it. Duplicate enrollment returns 409 without restoring status or permissions. Does not register an advertiser, review documents, register cards or authorize ad publication.`,
     requestFormat: "json",
     response: PrincipalSummary,
     errors: [
@@ -330,6 +331,68 @@ const endpoints = makeApi([
       {
         status: 404,
         description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 419,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 422,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 429,
+        description: `Client error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 500,
+        description: `Server error`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 503,
+        description: `Service unavailable.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+    ],
+  },
+  {
+    method: "delete",
+    path: "/advertisements/:advertisementIdentifier",
+    alias: "AdvertisementOperations_deleteAdvertisement",
+    description: `Delete an unpublished advertisement with no request references in the server-resolved corporation Account. Requires active direct membership, active Advertisement Principal and fresh advertisement_delete permission (initially Administrator only). Does not require advertisement_read or image_delete. Returns 204 with no body; permission failure returns 403 before target lookup; absent or foreign advertisements return 404; active/stopped advertisements or references from any request status return 409. Deletes only the advertisement record, preserving desktop/mobile image materials and all request history. The deleted advertisement disappears from listing and detail. Existing request foreign keys remain restrictive.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "advertisementIdentifier",
+        type: "Path",
+        schema: z.string().uuid(),
+      },
+    ],
+    response: z.void(),
+    errors: [
+      {
+        status: 401,
+        description: `Access is unauthorized.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 403,
+        description: `Access is forbidden.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 404,
+        description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 409,
+        description: `The request conflicts with the current state of the server.`,
         schema: KPool_Common_ProblemDetails,
       },
       {
