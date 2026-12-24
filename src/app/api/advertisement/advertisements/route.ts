@@ -25,6 +25,6 @@ export async function POST(request: NextRequest) {
     }
     const parsed = advertisementCreateSchema.safeParse(JSON.parse(text + decoder.decode()));
     if (!parsed.success) return json({ message: advertisementUnavailable }, 422);
-    return forwardAdvertisement(request, "/advertisements", advertisementCreatedSchema, "POST", parsed.data);
+    return forwardAdvertisement(request, "/advertisements", advertisementCreatedSchema, "POST", parsed.data, { includeValidationErrors: true });
   } catch { return json({ message: advertisementUnavailable }, 422); }
 }

@@ -22,7 +22,7 @@ export const getAdvertisementApiBaseUrl = () => {
   return base ? base.endsWith("/api/v1/advertisement") ? base : `${base}/api/v1/advertisement` : null;
 };
 
-export const hasAdvertisementPermission = (principal: AdvertisementPrincipal, accountIdentifier: string, action: "principal_group_manage" | "image_read" | "image_upload" | "image_delete" | "advertisement_read" | "advertisement_create", resource: "principal_group" | "image" | "advertisement") => {
+export const hasAdvertisementPermission = (principal: AdvertisementPrincipal, accountIdentifier: string, action: "principal_group_manage" | "image_read" | "image_upload" | "image_delete" | "advertisement_read" | "advertisement_create" | "advertisement_update" | "advertisement_delete", resource: "principal_group" | "image" | "advertisement") => {
   const matches = principal.policies.flatMap(policy => policy.statements).filter(statement => {
     if (!statement.actions.includes(action) || !statement.resourceTypes.includes(resource)) return false;
     return (statement.condition?.clauses ?? []).every(clause => {

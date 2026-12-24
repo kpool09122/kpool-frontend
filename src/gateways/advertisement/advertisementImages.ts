@@ -39,7 +39,13 @@ export const deleteAdvertisementImage = async (identifier: string, { signal, fet
   if (!advertisementApiTypes.schemas.KPool_Common_Uuid.uuid().safeParse(identifier).success) return { ok: false as const, status: 404 };
   try {
     const response = await fetchAdapter(`/api/advertisement/images/${identifier}`, { method: "DELETE", credentials: "include", cache: "no-store", headers: { Accept: "application/json" }, signal });
-    return response.status === 204 ? { ok: true as const } : { ok: false as const, status: response.ok ? 502 : response.status };
+    if (response.status === 204) return { ok: true as const };
+    if (response.status >= 400) {
+      const problem = advertisementApiTypes.schemas.KPool_Common_ProblemDetails.safeParse(await readApiErrorBody(response));
+      const message = problem.success ? problem.data.detail : undefined;
+      if (message?.trim()) return { ok: false as const, status: response.status, message };
+    }
+    return { ok: false as const, status: response.ok ? 502 : response.status };
   } catch { return { ok: false as const, status: 502 }; }
 };
 

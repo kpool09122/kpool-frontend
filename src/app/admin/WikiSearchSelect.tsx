@@ -5,6 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useI18n } from "@/i18n/I18nProvider";
 import { fetchAllTranslationSetMasterSearch } from "@/gateways/wiki/translationSetMasterSearchBrowserApi";
 
+type WikiSelection = { name: string } & (
+  | { translationSetIdentifier: string; wikiIdentifier?: string }
+  | { translationSetIdentifier?: string; wikiIdentifier: string }
+);
+
 export function WikiSearchSelect({
   label,
   labelClassName = "text-xs",
@@ -18,11 +23,7 @@ export function WikiSearchSelect({
   disabled: boolean;
   mode?: "translationSet" | "wiki";
   onSelectionChange?: (identifier: string | null) => void;
-  initialSelection?: {
-    translationSetIdentifier: string;
-    wikiIdentifier?: string;
-    name: string;
-  };
+  initialSelection?: WikiSelection;
 }) {
   const { locale, dictionary } = useI18n();
   const t = dictionary.wiki.ui;
@@ -117,7 +118,7 @@ export function WikiSearchSelect({
             aria-expanded={visible}
             aria-controls={visible && options.length ? listId : undefined}
             autoComplete="off"
-            className="h-9 w-full min-w-0 rounded border border-stroke-subtle bg-surface-base py-1.5 pl-2 pr-8 text-sm"
+            className="h-9 w-full min-w-0 rounded border border-stroke-subtle bg-surface-base py-1.5 pl-2 pr-8 text-sm disabled:opacity-60"
             placeholder={t.searchPlaceholder}
             value={keyword}
             disabled={disabled}
@@ -150,7 +151,7 @@ export function WikiSearchSelect({
               disabled={disabled}
               onClick={clear}
               aria-label={`${t.remove}: ${selected.name}`}
-              className="absolute inset-y-0 right-0 w-8 rounded text-text-muted hover:text-brand-primary"
+              className="absolute inset-y-0 right-0 w-8 rounded text-text-muted enabled:hover:text-brand-primary disabled:opacity-50"
             >
               ×
             </button>

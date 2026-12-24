@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { advertisementApiTypes } from "@kpool/types";
 import { advertisementUnavailable, getAdvertisementApiBaseUrl } from "@/gateways/advertisement/advertisementPrincipal";
+import { getApiErrorMessage, readApiErrorBody } from "@/gateways/support/apiError";
 import { forwardedHeaders, json, validateSession, withCookies } from "../../routeSupport";
 
 export async function DELETE(request: NextRequest, context: { params: Promise<{ imageIdentifier: string }> }) {
@@ -12,9 +13,18 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
   if (!base) return json({ message: advertisementUnavailable }, 503);
   try {
     const upstream = await fetch(`${base}/images/${imageIdentifier}`, { method: "DELETE", headers: forwardedHeaders(request), cache: "no-store", redirect: "manual" });
-    return withCookies(upstream.status === 204
-      ? new NextResponse(null, { status: 204, headers: { "Cache-Control": "private, no-store" } })
-      : json({ message: advertisementUnavailable }, upstream.status >= 400 ? upstream.status : 502), upstream);
+    if (upstream.status === 204) {
+      return withCookies(new NextResponse(null, { status: 204, headers: { "Cache-Control": "private, no-store" } }), upstream);
+    }
+    if (upstream.status >= 400) {
+      const problem = advertisementApiTypes.schemas.KPool_Common_ProblemDetails.safeParse(await readApiErrorBody(upstream));
+      if (problem.success) {
+        const { detail, title } = problem.data;
+        const message = getApiErrorMessage({ detail, title }, "");
+        if (message) return withCookies(json({ detail: message }, upstream.status), upstream);
+      }
+    }
+    return withCookies(json({ message: advertisementUnavailable }, upstream.status >= 400 ? upstream.status : 502), upstream);
   } catch { return json({ message: advertisementUnavailable }, 502); }
 }
 

@@ -1,10 +1,11 @@
 "use client";
 
+import { AdvertisementDeleteDialog } from "./AdvertisementDeleteDialog";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { advertisementErrorStatus, createAdvertisement, fetchAdvertisement, fetchAdvertisements, parseAdvertisementForm, type Advertisement, type AdvertisementForm, type AdvertisementSummary } from "@/gateways/advertisement/advertisements";
+import { advertisementEndLimit, advertisementErrorStatus, updateAdvertisement, createAdvertisement, fetchAdvertisement, fetchAdvertisements, parseAdvertisementForm, type Advertisement, type AdvertisementForm, type AdvertisementSummary } from "@/gateways/advertisement/advertisements";
 import { fetchAdvertisementImages } from "@/gateways/advertisement/advertisementImages";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { getAdminAccountScope } from "../accountScope";
@@ -14,35 +15,60 @@ import { AdvertisementThumbnail } from "./AdvertisementImagesPanel";
 
 const root = "/admin/advertisement/advertisements";
 const button = "rounded-lg border border-stroke-subtle px-4 py-2 disabled:opacity-60";
-const primaryButton = "rounded-lg bg-brand-primary px-5 py-2.5 text-sm font-semibold text-on-primary transition hover:brightness-105";
+const filledButton = "rounded-lg px-5 py-2.5 text-sm font-semibold text-on-primary transition hover:brightness-105";
+const primaryButton = `${filledButton} bg-brand-primary`;
 const backButton = "inline-flex rounded-lg border border-stroke-subtle px-5 py-2.5 text-sm font-semibold text-text-strong transition hover:border-brand-primary";
+const deleteActionButton = `${filledButton} border border-transparent bg-status-danger`;
 const field = "w-full min-w-0 rounded-lg border border-stroke-subtle bg-surface-base px-3 py-2";
 const queryOptions = { retry: false, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false } as const;
 const imageFields = [
   { key: "imageIdentifier", label: "desktopImage" },
   { key: "mobileImageIdentifier", label: "mobileImage" },
 ] as const;
-type Permissions = { scope: string; canRead: boolean; canCreate: boolean; canReadImages: boolean };
+type Permissions = { scope: string; canRead: boolean; canCreate: boolean; canUpdate: boolean; canDelete: boolean; canReadImages: boolean };
 function ErrorMessage({ status }: { status: number }) {
   const { t } = useAdmin(); const text = t.advertisement.records;
   return <p role="alert">{[401, 403].includes(status) ? text.forbidden : status === 404 ? text.missing : text.failed}</p>;
 }
+
+function AdvertisementRecordSection({ title, backLabel, actions, children }: { title: string; backLabel: string; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="min-w-0 space-y-5 rounded-lg border border-stroke-subtle bg-surface-raised p-4 sm:p-6">
+      <header className="flex flex-wrap items-center gap-3">
+        <h2 className="text-xl font-semibold">{title}</h2>
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+          <Link className={backButton} href={root}>{backLabel}</Link>
+          {actions}
+        </div>
+      </header>
+      {children}
+    </section>
+  );
+}
+
 export function AdvertisementsPanel(props: Permissions) {
   const pathname = usePathname(); const { t } = useAdmin(); const text = t.advertisement.records;
-  if (pathname === `${root}/new`) return props.canCreate ? <AdvertisementCreateForm key={props.scope} {...props} /> : <p role="alert">{text.createForbidden}</p>;
+  if (pathname === `${root}/new`) return props.canCreate ? <AdvertisementFormEditor key={props.scope} {...props} /> : <p role="alert">{text.createForbidden}</p>;
   const identifier = pathname.startsWith(`${root}/`) ? pathname.slice(root.length + 1) : null;
-  return <section aria-label={identifier ? text.detail : text.tab} className="min-w-0 space-y-5 rounded-lg border border-stroke-subtle bg-surface-raised p-4 sm:p-6">
+  if (identifier) {
+    return props.canRead ? (
+      <AdvertisementDetail key={`${props.scope}:${identifier}`} identifier={identifier} {...props} />
+    ) : (
+      <AdvertisementRecordSection title={text.detail} backLabel={text.backToList}>
+        <p role="alert">{text.forbidden}</p>
+      </AdvertisementRecordSection>
+    );
+  }
+  return <section aria-label={text.tab} className="min-w-0 space-y-5 rounded-lg border border-stroke-subtle bg-surface-raised p-4 sm:p-6">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-xl font-semibold">{identifier ? text.detail : text.tab}</h2>
-      {identifier ? (
-        <Link className={backButton} href={root}>{text.back}</Link>
-      ) : props.canCreate ? (
+      <h2 className="text-xl font-semibold">{text.tab}</h2>
+      {props.canCreate ? (
         <Link className={primaryButton} href={`${root}/new`}>
           {text.create}
         </Link>
       ) : null}
     </header>
-    {!props.canRead ? <p role="alert">{text.forbidden}</p> : identifier ? <AdvertisementDetail key={`${props.scope}:${identifier}`} identifier={identifier} {...props} /> : <AdvertisementList scope={props.scope} />}
+    {props.canRead ? <AdvertisementList scope={props.scope} /> : <p role="alert">{text.forbidden}</p>}
   </section>;
 }
 function AdvertisementPreviews({ item }: { item: AdvertisementSummary }) {
@@ -139,49 +165,127 @@ function AdvertisementList({ scope }: Pick<Permissions, "scope">) {
 }
 function AdvertisementDetail({ identifier, ...props }: Permissions & { identifier: string }) {
   const { t } = useAdmin(); const text = t.advertisement.records;
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const client = useQueryClient();
   const detail = useQuery({ queryKey: ["advertisement-records", props.scope, "detail", identifier], queryFn: ({ signal }) => fetchAdvertisement(identifier, { signal }), ...queryOptions });
-  if (detail.isPending) return <p role="status">{text.loading}</p>;
-  if (detail.isError) return <div><ErrorMessage status={advertisementErrorStatus(detail.error)} /><button type="button" className={button} disabled={detail.isFetching} onClick={() => { void detail.refetch(); }}>{t.advertisement.retry}</button></div>;
-  if (!detail.data) return null;
+  const item = detail.isSuccess ? detail.data : undefined;
+  const isUnpublished = item?.status === "unpublished";
+  const canEdit = isUnpublished && props.canUpdate;
+  const canDelete = isUnpublished && props.canDelete;
+  if (item && editing && canEdit) {
+    return <AdvertisementFormEditor {...props} item={item} onSaved={updated => {
+      client.setQueryData(["advertisement-records", props.scope, "detail", identifier], updated);
+      void client.invalidateQueries({ queryKey: ["advertisement-records", props.scope, "list"] });
+      setEditing(false);
+    }} />;
+  }
 
-  const item = detail.data;
-  return (
-    <div className="min-w-0 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stroke-subtle pb-4">
-        <div className="min-w-0">
-          <p className="text-sm text-text-muted">{text.targetWiki}</p>
-          <h3 className="mt-1 wrap-anywhere text-lg font-semibold text-text-strong">{item.wikiName?.trim() || text.unknownWiki}</h3>
+  let content: ReactNode;
+  if (detail.isPending) {
+    content = <p role="status">{text.loading}</p>;
+  } else if (detail.isError) {
+    content = (
+      <div>
+        <ErrorMessage status={advertisementErrorStatus(detail.error)} />
+        <button type="button" className={button} disabled={detail.isFetching} onClick={() => { void detail.refetch(); }}>{t.advertisement.retry}</button>
+      </div>
+    );
+  } else if (item) {
+    content = (
+      <div className="min-w-0 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stroke-subtle pb-4">
+          <div className="min-w-0">
+            <p className="text-sm text-text-muted">{text.targetWiki}</p>
+            <h3 className="mt-1 wrap-anywhere text-lg font-semibold text-text-strong">{item.wikiName?.trim() || text.unknownWiki}</h3>
+          </div>
+          <AdvertisementStatus status={item.status} />
         </div>
-        <AdvertisementStatus status={item.status} />
+        <div className={`grid min-w-0 items-start gap-5${props.canReadImages ? " lg:grid-cols-2" : ""}`}>
+          <AdvertisementFacts item={item} />
+          {props.canReadImages ? <AdvertisementPreviews item={item} /> : null}
+        </div>
       </div>
-      <div className={`grid min-w-0 items-start gap-5${props.canReadImages ? " lg:grid-cols-2" : ""}`}>
-        <AdvertisementFacts item={item} />
-        {props.canReadImages ? <AdvertisementPreviews item={item} /> : null}
-      </div>
-    </div>
+    );
+  }
+
+  return (
+    <AdvertisementRecordSection title={text.detail} backLabel={text.backToList} actions={
+      <>
+        {canEdit ? <button type="button" className={`${primaryButton} border border-transparent`} onClick={() => setEditing(true)}>{text.edit}</button> : null}
+        {canDelete ? <button type="button" ref={deleteButton} className={deleteActionButton} onClick={() => setDeleting(true)}>{text.delete}</button> : null}
+      </>
+    }>
+      {content}
+      {deleting && canDelete && item ? <AdvertisementDeleteDialog returnFocus={deleteButton} identifier={item.advertisementIdentifier} scope={props.scope} onClose={() => setDeleting(false)} /> : null}
+    </AdvertisementRecordSection>
   );
 }
-function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
+const localDateTime = (value: string) => {
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+const earliestStart = () => localDateTime(new Date(Math.ceil(Date.now() / 60_000) * 60_000).toISOString());
+function AdvertisementFormEditor({ scope, canReadImages, item, onSaved }: Permissions & { item?: Advertisement; onSaved?: (item: Advertisement) => void }) {
   const { t, locale, currentIdentity } = useAdmin(); const text = t.advertisement.records;
+  const formId = useId();
   const router = useRouter(); const client = useQueryClient();
-  const [form, setForm] = useState<AdvertisementForm>({ wikiIdentifier: "", imageIdentifier: "", mobileImageIdentifier: "", destinationUrl: "", cpc: "", budget: "", startsAt: "", endsAt: "", autoRenew: false });
-  const [saving, setSaving] = useState(false); const [error, setError] = useState<number | null>(null);
+  const [form, setForm] = useState<AdvertisementForm>(() => item ? { wikiIdentifier: item.wikiIdentifier, imageIdentifier: item.imageIdentifier, mobileImageIdentifier: item.mobileImageIdentifier, destinationUrl: item.destinationUrl, cpc: (item.cpc / 100).toFixed(2), budget: (item.budget / 100).toFixed(2), startsAt: localDateTime(item.startsAt), endsAt: localDateTime(item.endsAt), autoRenew: item.autoRenew } : { wikiIdentifier: "", imageIdentifier: "", mobileImageIdentifier: "", destinationUrl: "", cpc: "", budget: "", startsAt: "", endsAt: "", autoRenew: false });
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<{ status: number; messages?: string[] } | null>(null);
+  const [minStart, setMinStart] = useState(earliestStart);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => { pending.current?.abort(); }, []);
   const session = useAuthStore.getState().sessionVersion;
   const stillCurrent = () => { const auth = useAuthStore.getState(); return auth.identity && getAdminAccountScope(auth.identity) === getAdminAccountScope(currentIdentity) && auth.sessionVersion === session; };
   const images = useInfiniteQuery({ queryKey: ["advertisement-records", scope, "image-picker"], initialPageParam: null as string | null, queryFn: ({ pageParam, signal }) => fetchAdvertisementImages({ cursor: pageParam, signal }), getNextPageParam: page => page.nextCursor, enabled: canReadImages, ...queryOptions });
   const imageDenied = images.isError && [401,403].includes(advertisementErrorStatus(images.error));
-  const saveDenied = error === 401 || error === 403;
+  const status = failure?.status;
+  const saveDenied = status === 401 || status === 403;
+  const unchangedStart = !!item && form.startsAt === localDateTime(item.startsAt);
+  const unchangedEnd = !!item && form.endsAt === localDateTime(item.endsAt);
+  const keepsLegacyPeriod = unchangedStart && unchangedEnd && form.startsAt === form.endsAt;
+  const startsAt = new Date(form.startsAt);
+  const hasStart = Number.isFinite(startsAt.getTime());
+  const minEnd = hasStart && !keepsLegacyPeriod ? localDateTime(new Date(startsAt.getTime() + 60_000).toISOString()) : undefined;
+  const maxEnd = hasStart ? localDateTime(advertisementEndLimit(startsAt).toISOString()) : undefined;
   const change = (key: keyof AdvertisementForm, value: string | boolean) => setForm(previous => ({ ...previous, [key]: value }));
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault(); if (pending.current || saveDenied || !stillCurrent()) return;
-    const payload = parseAdvertisementForm(form); if (!payload) { setError(422); return; }
-    const controller = new AbortController(); pending.current = controller; setSaving(true); setError(null);
+    const now = new Date();
+    const values = item && unchangedStart && (startsAt < now || keepsLegacyPeriod) ? {
+      ...form,
+      startsAt: item.startsAt,
+      endsAt: unchangedEnd ? item.endsAt : form.endsAt,
+    } : form;
+    const parsed = parseAdvertisementForm(values);
+    if (!parsed.success) {
+      const messages = parsed.error.issues.map(issue => {
+        const key = Object.hasOwn(text.validation, issue.message) ? issue.message : issue.path[0];
+        return typeof key === "string" && Object.hasOwn(text.validation, key) ? text.validation[key as keyof typeof text.validation] : text.invalid;
+      });
+      setFailure({ status: 422, messages: [...new Set(messages)] });
+      return;
+    }
+    const payload = parsed.data;
+    if (!unchangedStart && new Date(payload.startsAt) < now) {
+      setFailure({ status: 422, messages: [text.validation.startInPast] });
+      return;
+    }
+    const controller = new AbortController(); pending.current = controller; setSaving(true); setFailure(null);
+    if (item) {
+      const result = await updateAdvertisement(item.advertisementIdentifier, payload, { signal: controller.signal });
+      if (controller.signal.aborted || !stillCurrent()) return;
+      pending.current = null; setSaving(false);
+      if (!result.ok) { setFailure(result); return; }
+      onSaved?.({ ...item, ...result.advertisement });
+      return;
+    }
     const result = await createAdvertisement(payload, { signal: controller.signal });
     if (controller.signal.aborted || !stillCurrent()) return;
     pending.current = null; setSaving(false);
-    if (!result.ok) { setError(result.status); return; }
+    if (!result.ok) { setFailure(result); return; }
     void client.invalidateQueries({ queryKey: ["advertisement-records", scope] });
     router.push(`${root}/${result.identifier}`);
   };
@@ -194,20 +298,30 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
   ] as const;
   const selectable = images.data?.pages.flatMap(page => page.images) ?? [];
   const unique = selectable.filter((item, index) => selectable.findIndex(other => other.imageIdentifier === item.imageIdentifier) === index);
-  return <section aria-label={text.createTitle} className="min-w-0 space-y-5 rounded-lg border border-stroke-subtle bg-surface-raised p-4 sm:p-6">
-    <header className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-xl font-semibold">{text.createTitle}</h2>
-      <Link className={backButton} href={root}>{text.back}</Link>
-    </header>
-    <form onSubmit={submit} className="min-w-0 space-y-5"><fieldset disabled={saving || saveDenied} className="min-w-0 space-y-5">
+  const submitButton = (
+    <button
+      type="submit"
+      form={formId}
+      className={`${primaryButton} border border-transparent disabled:cursor-not-allowed disabled:opacity-60`}
+      disabled={saving || saveDenied || (!item && (!canReadImages || imageDenied)) || !form.imageIdentifier || !form.mobileImageIdentifier || !form.wikiIdentifier}
+    >
+      {item ? (saving ? text.saving : text.save) : (saving ? text.creatingDraft : text.createDraft)}
+    </button>
+  );
+  const formContent = (
+    <form id={formId} onSubmit={submit} className="min-w-0 space-y-5"><fieldset disabled={saving || saveDenied} className="min-w-0 space-y-5">
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <div className="min-w-0">
           <WikiSearchSelect
             label={text.targetWiki}
             labelClassName="text-base"
             mode="wiki"
-            disabled={saving || saveDenied}
-            onSelectionChange={(identifier) => change("wikiIdentifier", identifier ?? "")}
+            disabled={!!item || saving || saveDenied}
+            initialSelection={item ? {
+              wikiIdentifier: item.wikiIdentifier,
+              name: item.wikiName?.trim() || text.unknownWiki,
+            } : undefined}
+            onSelectionChange={item ? undefined : (identifier) => change("wikiIdentifier", identifier ?? "")}
           />
         </div>
         {inputs.map(([key, label, type, inputMode]) => (
@@ -216,11 +330,19 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
             <input
               required
               type={type}
+              step={type === "datetime-local" ? 60 : undefined}
+              min={key === "endsAt" ? minEnd : key === "startsAt" && !unchangedStart ? minStart : undefined}
+              max={key === "endsAt" ? maxEnd : undefined}
+              disabled={key === "endsAt" && !hasStart}
               className={field}
               value={form[key]}
               inputMode={inputMode}
               placeholder={inputMode === "decimal" ? text.amountPlaceholder : undefined}
-              onChange={event => change(key, event.target.value)}
+              onFocus={key === "startsAt" ? () => setMinStart(earliestStart()) : undefined}
+              onChange={event => {
+                const value = event.currentTarget.value;
+                change(key, type === "datetime-local" ? value.replace(/(:\d{2}):\d{2}(?:\.\d+)?$/, "$1") : value);
+              }}
             />
           </label>
         ))}
@@ -248,7 +370,7 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
                             type="radio"
                             name={key}
                             aria-label={`${text[label]}, ${t.advertisement.images.uploadedAt} ${uploadedAt}`}
-                            required
+                            required={!item}
                             checked={form[key] === image.imageIdentifier}
                             onChange={() => change(key, image.imageIdentifier)}
                           />
@@ -265,15 +387,21 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
         </>}
       </fieldset>
       <label className="flex gap-2"><input type="checkbox" checked={form.autoRenew} onChange={event => change("autoRenew",event.target.checked)} />{text.autoRenew}</label>
-      <button
-        type="submit"
-        className={`${primaryButton} disabled:cursor-not-allowed disabled:opacity-60`}
-        disabled={!canReadImages || imageDenied || !form.imageIdentifier || !form.mobileImageIdentifier || !form.wikiIdentifier}
-      >
-        {saving ? text.creatingDraft : text.createDraft}
-      </button>
     </fieldset>
-    {error ? <p role="alert">{error === 422 ? text.invalid : [401,403].includes(error) ? text.createForbidden : error === 404 ? text.missing : text.saveFailed}</p> : null}
     </form>
-  </section>;
+  );
+  const fallbackMessage = status === 422 ? text.invalid : saveDenied ? (item ? text.mutationForbidden : text.createForbidden) : status === 409 ? text.conflict : status === 404 ? text.missing : text.saveFailed;
+  const messages = failure?.messages ?? [fallbackMessage];
+  return (
+    <AdvertisementRecordSection title={item ? text.editTitle : text.createTitle} backLabel={item ? text.backToList : text.back} actions={submitButton}>
+      {failure ? <div role="alert" className="text-status-danger">
+        {messages.length === 1 ? <p>{messages[0]}</p> : (
+          <ul className="list-disc space-y-1 pl-5">
+            {messages.map(message => <li key={message}>{message}</li>)}
+          </ul>
+        )}
+      </div> : null}
+      {formContent}
+    </AdvertisementRecordSection>
+  );
 }
