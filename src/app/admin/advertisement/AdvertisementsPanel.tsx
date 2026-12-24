@@ -2,7 +2,7 @@
 
 import { AdvertisementDeleteDialog } from "./AdvertisementDeleteDialog";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { advertisementEndLimit, advertisementErrorStatus, updateAdvertisement, createAdvertisement, fetchAdvertisement, fetchAdvertisements, parseAdvertisementForm, type Advertisement, type AdvertisementForm, type AdvertisementSummary } from "@/gateways/advertisement/advertisements";
@@ -47,8 +47,13 @@ function AdvertisementRecordSection({ title, backLabel, actions, children }: { t
 }
 
 export function AdvertisementsPanel(props: Permissions) {
-  const pathname = usePathname(); const { t } = useAdmin(); const text = t.advertisement.records;
-  if (pathname === `${root}/new`) return props.canCreate ? <AdvertisementFormEditor key={props.scope} {...props} /> : <p role="alert">{text.createForbidden}</p>;
+  const pathname = usePathname(); const searchParams = useSearchParams(); const { t } = useAdmin(); const text = t.advertisement.records;
+  const source = searchParams.get("duplicateFrom");
+  if (pathname === `${root}/new`) {
+    if (!props.canCreate) return <p role="alert">{text.createForbidden}</p>;
+    if (source !== null) return props.canRead ? <AdvertisementDuplicate key={`${props.scope}:${source}`} identifier={source} {...props} /> : <p role="alert">{text.forbidden}</p>;
+    return <AdvertisementFormEditor key={`${props.scope}:new`} {...props} />;
+  }
   const identifier = pathname.startsWith(`${root}/`) ? pathname.slice(root.length + 1) : null;
   if (identifier) {
     return props.canRead ? (
@@ -81,7 +86,7 @@ function AdvertisementPreviews({ item }: { item: AdvertisementSummary }) {
             {t.advertisement.records[label]}
           </figcaption>
           <div className="p-3">
-            <AdvertisementThumbnail identifier={item[key]} t={t.advertisement.images} />
+            <AdvertisementThumbnail key={item[key]} identifier={item[key]} t={t.advertisement.images} />
           </div>
         </figure>
       ))}
@@ -163,6 +168,15 @@ function AdvertisementList({ scope }: Pick<Permissions, "scope">) {
     {!denied && list.hasNextPage ? <button type="button" className={button} disabled={list.isFetching} onClick={() => { void list.fetchNextPage(); }}>{list.isFetchingNextPage ? text.loading : t.advertisement.images.more}</button> : null}
   </>;
 }
+function AdvertisementDuplicate({ identifier, ...props }: Permissions & { identifier: string }) {
+  const { t } = useAdmin(); const text = t.advertisement.records;
+  const detail = useQuery({ queryKey: ["advertisement-records", props.scope, "duplicate", identifier], queryFn: ({ signal }) => fetchAdvertisement(identifier, { signal }), ...queryOptions });
+  if (detail.isSuccess) return <AdvertisementFormEditor {...props} initialValues={detail.data} />;
+  return <AdvertisementRecordSection title={text.createTitle} backLabel={text.back}>
+    {detail.isPending ? <p role="status">{text.loading}</p> : <div><ErrorMessage status={advertisementErrorStatus(detail.error)} /><button type="button" className={button} disabled={detail.isFetching} onClick={() => { void detail.refetch(); }}>{t.advertisement.retry}</button></div>}
+  </AdvertisementRecordSection>;
+}
+
 function AdvertisementDetail({ identifier, ...props }: Permissions & { identifier: string }) {
   const { t } = useAdmin(); const text = t.advertisement.records;
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -213,6 +227,7 @@ function AdvertisementDetail({ identifier, ...props }: Permissions & { identifie
   return (
     <AdvertisementRecordSection title={text.detail} backLabel={text.backToList} actions={
       <>
+        {item && props.canCreate ? <Link className={backButton} href={`${root}/new?${new URLSearchParams({ duplicateFrom: identifier })}`}>{text.duplicate}</Link> : null}
         {canEdit ? <button type="button" className={`${primaryButton} border border-transparent`} onClick={() => setEditing(true)}>{text.edit}</button> : null}
         {canDelete ? <button type="button" ref={deleteButton} className={deleteActionButton} onClick={() => setDeleting(true)}>{text.delete}</button> : null}
       </>
@@ -227,11 +242,18 @@ const localDateTime = (value: string) => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 const earliestStart = () => localDateTime(new Date(Math.ceil(Date.now() / 60_000) * 60_000).toISOString());
-function AdvertisementFormEditor({ scope, canReadImages, item, onSaved }: Permissions & { item?: Advertisement; onSaved?: (item: Advertisement) => void }) {
+function AdvertisementFormEditor({ scope, canReadImages, item, initialValues, onSaved }: Permissions & { item?: Advertisement; initialValues?: Advertisement; onSaved?: (item: Advertisement) => void }) {
   const { t, locale, currentIdentity } = useAdmin(); const text = t.advertisement.records;
   const formId = useId();
   const router = useRouter(); const client = useQueryClient();
-  const [form, setForm] = useState<AdvertisementForm>(() => item ? { wikiIdentifier: item.wikiIdentifier, imageIdentifier: item.imageIdentifier, mobileImageIdentifier: item.mobileImageIdentifier, destinationUrl: item.destinationUrl, cpc: (item.cpc / 100).toFixed(2), budget: (item.budget / 100).toFixed(2), startsAt: localDateTime(item.startsAt), endsAt: localDateTime(item.endsAt), autoRenew: item.autoRenew } : { wikiIdentifier: "", imageIdentifier: "", mobileImageIdentifier: "", destinationUrl: "", cpc: "", budget: "", startsAt: "", endsAt: "", autoRenew: false });
+  const seed = item ?? initialValues;
+  const [form, setForm] = useState<AdvertisementForm>(() => {
+    if (!seed) return { wikiIdentifier: "", imageIdentifier: "", mobileImageIdentifier: "", destinationUrl: "", cpc: "", budget: "", startsAt: "", endsAt: "", autoRenew: false };
+    const startsAt = localDateTime(seed.startsAt); const endsAt = localDateTime(seed.endsAt);
+    const start = new Date(startsAt); const end = new Date(endsAt);
+    const keepPeriod = !!item || (start >= new Date() && end > start && end <= advertisementEndLimit(start));
+    return { wikiIdentifier: seed.wikiIdentifier, imageIdentifier: seed.imageIdentifier, mobileImageIdentifier: seed.mobileImageIdentifier, destinationUrl: seed.destinationUrl, cpc: (seed.cpc / 100).toFixed(2), budget: (seed.budget / 100).toFixed(2), startsAt: keepPeriod ? startsAt : "", endsAt: keepPeriod ? endsAt : "", autoRenew: seed.autoRenew };
+  });
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<{ status: number; messages?: string[] } | null>(null);
   const [minStart, setMinStart] = useState(earliestStart);
@@ -303,7 +325,7 @@ function AdvertisementFormEditor({ scope, canReadImages, item, onSaved }: Permis
       type="submit"
       form={formId}
       className={`${primaryButton} border border-transparent disabled:cursor-not-allowed disabled:opacity-60`}
-      disabled={saving || saveDenied || (!item && (!canReadImages || imageDenied)) || !form.imageIdentifier || !form.mobileImageIdentifier || !form.wikiIdentifier}
+      disabled={saving || saveDenied || (!seed && (!canReadImages || imageDenied)) || !form.imageIdentifier || !form.mobileImageIdentifier || !form.wikiIdentifier}
     >
       {item ? (saving ? text.saving : text.save) : (saving ? text.creatingDraft : text.createDraft)}
     </button>
@@ -317,9 +339,9 @@ function AdvertisementFormEditor({ scope, canReadImages, item, onSaved }: Permis
             labelClassName="text-base"
             mode="wiki"
             disabled={!!item || saving || saveDenied}
-            initialSelection={item ? {
-              wikiIdentifier: item.wikiIdentifier,
-              name: item.wikiName?.trim() || text.unknownWiki,
+            initialSelection={seed ? {
+              wikiIdentifier: seed.wikiIdentifier,
+              name: seed.wikiName?.trim() || text.unknownWiki,
             } : undefined}
             onSelectionChange={item ? undefined : (identifier) => change("wikiIdentifier", identifier ?? "")}
           />
@@ -348,6 +370,7 @@ function AdvertisementFormEditor({ scope, canReadImages, item, onSaved }: Permis
         ))}
       </div>
       <fieldset className="min-w-0 space-y-3"><legend>{text.image}</legend>
+        {initialValues && canReadImages ? <AdvertisementPreviews item={{ ...initialValues, imageIdentifier: form.imageIdentifier, mobileImageIdentifier: form.mobileImageIdentifier }} /> : null}
         {!canReadImages ? <p role="alert">{text.imageForbidden}</p> : <>
           {images.isPending ? <p role="status">{t.advertisement.images.loading}</p> : null}
           {images.isError ? <div role="alert"><p>{imageDenied ? t.advertisement.images.forbidden : t.advertisement.images.loadFailed}</p><button type="button" className={button} disabled={images.isFetching} onClick={() => { void images.refetch(); }}>{t.advertisement.retry}</button></div> : null}
@@ -370,7 +393,7 @@ function AdvertisementFormEditor({ scope, canReadImages, item, onSaved }: Permis
                             type="radio"
                             name={key}
                             aria-label={`${text[label]}, ${t.advertisement.images.uploadedAt} ${uploadedAt}`}
-                            required={!item}
+                            required={!form[key]}
                             checked={form[key] === image.imageIdentifier}
                             onChange={() => change(key, image.imageIdentifier)}
                           />
@@ -401,6 +424,7 @@ function AdvertisementFormEditor({ scope, canReadImages, item, onSaved }: Permis
           </ul>
         )}
       </div> : null}
+      {initialValues && !form.startsAt ? <p role="status">{text.duplicatePeriodReset}</p> : null}
       {formContent}
     </AdvertisementRecordSection>
   );
