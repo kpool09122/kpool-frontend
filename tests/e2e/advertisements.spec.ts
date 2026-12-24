@@ -94,8 +94,10 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]
   await expect(page.getByRole("heading", { name: item.wikiName })).toBeVisible();
   await expect(page.getByText(id, { exact: true })).toHaveCount(0);
   await expect(page.getByText(text.unpublished, { exact: true })).toBeVisible(); await expect(page.getByText(item.destinationUrl, { exact: true })).toBeVisible();
-  await expect(page.getByText(text.desktopImage, { exact: true })).toBeVisible();
-  await expect(page.getByText(text.mobileImage, { exact: true })).toBeVisible();
+  const detail = page.getByRole("region", { name: text.detail, exact: true });
+  await expect(detail.getByRole("img", { name: t.images.thumbnail })).toHaveCount(0);
+  await expect(detail.getByText(text.desktopImage, { exact: true })).toHaveCount(0);
+  await expect(detail.getByText(text.mobileImage, { exact: true })).toHaveCount(0);
   await page.getByRole("heading", { name: text.detail }).scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`advertisement-${locale}-${width}.png`), fullPage: true });
@@ -113,6 +115,7 @@ test("read-only direct detail, forbidden refetch and create denied", async ({ pa
   const readsBeforeCreate = reads;
   expect(readsBeforeCreate).toBeGreaterThan(0);
   await page.goto("/admin/advertisement/advertisements/new"); await expect(page.getByText(t.createForbidden)).toBeVisible(); expect(reads).toBe(readsBeforeCreate);
+  await page.goto(`/admin/advertisement/advertisements/new?duplicateFrom=${id}`); await expect(page.getByText(t.createForbidden)).toBeVisible(); expect(reads).toBe(readsBeforeCreate);
   status = 403; await page.goto(`/admin/advertisement/advertisements/${id}`); await expect(page.getByText(t.forbidden)).toBeVisible(); await expect(page.getByText(item.destinationUrl)).toHaveCount(0);
 });
 
@@ -197,4 +200,61 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]
  await expect(page).toHaveURL(/\/admin\/advertisement\/advertisements$/);
  await expect(page.getByText(text.empty, { exact: true })).toBeVisible();
  expect(lists).toBeGreaterThan(beforeDelete); expect(patches).toBe(2); expect(deletes).toBe(1);
+});
+
+for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]) test(`${locale} ${width}px: duplicate into an editable new unpublished advertisement`, async ({ page }, testInfo) => {
+ await page.setViewportSize({ width, height: 900 }); await prepare(page, locale);
+ const text = dictionaries[locale].admin.advertisement.records;
+ let posts = 0; let payload: Record<string, unknown> = {};
+ const source = { ...item, status: "active" };
+ const targetWiki = { wikiIdentifier: next, name: "MISAMO", slug: "gr-misamo", language: locale };
+ await page.route("**/api/wiki/translation-set-master-search?*", route => {
+  const query = new URL(route.request().url()).searchParams;
+  return route.fulfill({ json: {
+   translationSetMasters: query.get("resourceType") === "group" && query.get("keyword") === targetWiki.name
+    ? [{ translationSetIdentifier: next, resourceType: "group", wikis: [targetWiki] }]
+    : [],
+  } });
+ });
+ // The reused assets need not appear on the first page; native radio validation must not block saving.
+ await page.route("**/api/advertisement/images?*", route => route.fulfill({ json: { images: [{ imageIdentifier: next, imageUrl: item.imageUrl, uploadedAt: item.startsAt }], nextCursor: null } }));
+ await page.route("**/api/advertisement/images/*", route => route.fulfill({ contentType: "image/webp", body: webp }));
+ await page.route(`**/api/advertisement/advertisements/${id}`, route => {
+  expect(route.request().method()).toBe("GET"); return route.fulfill({ json: source });
+ });
+ await page.route("**/api/advertisement/advertisements", route => {
+  expect(route.request().method()).toBe("POST"); posts++; payload = route.request().postDataJSON();
+  expect(payload).toEqual({ wikiIdentifier: targetWiki.wikiIdentifier, imageIdentifier: id, mobileImageIdentifier, destinationUrl: "https://changed.example.com", cpc: 20, budget: 1234, startsAt: item.startsAt, endsAt: item.endsAt, autoRenew: true });
+  return route.fulfill({ status: 201, json: { advertisementIdentifier: next } });
+ });
+ await page.route(`**/api/advertisement/advertisements/${next}`, route => route.fulfill({ json: { ...source, ...payload, advertisementIdentifier: next, wikiName: targetWiki.name, status: "unpublished" } }));
+ await page.goto(`/admin/advertisement/advertisements/${id}`);
+ await page.getByRole("link", { name: text.duplicate, exact: true }).click();
+ await expect(page).toHaveURL(new RegExp(`/new\\?duplicateFrom=${id}$`));
+ const editor = page.getByRole("region", { name: text.createTitle, exact: true });
+ const wikiSearch = editor.getByRole("combobox", { name: text.targetWiki });
+ await expect(wikiSearch).toHaveValue("");
+ await expect(wikiSearch).toBeEnabled();
+ const submit = editor.getByRole("button", { name: text.createDraft });
+ await expect(submit).toBeDisabled();
+ await expect(editor.getByLabel(text.destination)).toHaveValue(item.destinationUrl);
+ const thumbnails = editor.getByRole("img", { name: dictionaries[locale].admin.advertisement.images.thumbnail });
+ await expect(thumbnails).toHaveCount(1);
+ await expect(thumbnails).toHaveJSProperty("naturalWidth", 1);
+ await expect(editor.getByLabel(text.cpc)).toHaveValue("0.20"); await expect(editor.getByLabel(text.budget)).toHaveValue("12.34");
+ await expect(editor.getByLabel(text.starts, { exact: true })).not.toHaveValue(""); await expect(editor.getByLabel(text.autoRenew)).toBeChecked();
+ expect(posts).toBe(0);
+ await editor.getByLabel(text.destination).fill("https://changed.example.com");
+ await editor.getByRole("heading").scrollIntoViewIfNeeded();
+ expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+ await page.screenshot({ path: testInfo.outputPath(`duplicate-${locale}-${width}.png`), fullPage: true });
+ await wikiSearch.fill(targetWiki.name);
+ await wikiSearch.press("Enter");
+ await page.getByRole("option", { name: `${targetWiki.name} ${locale}` }).click();
+ await submit.click();
+ await expect(page).toHaveURL(new RegExp(`/advertisements/${next}$`));
+ await expect(page.getByText(text.unpublished, { exact: true })).toBeVisible(); expect(posts).toBe(1);
+ await page.goto(`/admin/advertisement/advertisements/${id}`);
+ await expect(page.getByText(item.destinationUrl, { exact: true })).toBeVisible();
+ await expect(page.locator("span").getByText(text.active, { exact: true })).toBeVisible();
 });

@@ -1,5 +1,6 @@
 export const advertisementRecordText = {
   ja: {
+    duplicate: "複製", duplicatePeriodReset: "元の出稿期間は新規作成の条件を満たさないため、開始日時と終了日時を入力してください。",
     backToList: "一覧に戻る", delete: "削除", deleteTitle: "広告を削除", deleteDescription: "一度削除すると元に戻せません。削除してもよろしいですか？", deleteConfirm: "削除する", deleting: "削除中…", deleteFailed: "広告を削除できませんでした。再試行できます。",
     edit: "編集", editTitle: "広告の編集", save: "保存", saving: "保存中…", cancel: "キャンセル", mutationForbidden: "この広告を操作する権限がありません。", conflict: "広告の状態が変わったか、申請から参照されています。一覧から最新の状態を確認してください。",
     tab: "広告一覧", create: "新規作成", createTitle: "広告の新規作成", detail: "広告詳細", createDraft: "下書きを作成", creatingDraft: "作成中…",
@@ -24,6 +25,7 @@ export const advertisementRecordText = {
     },
   },
   en: {
+    duplicate: "Duplicate", duplicatePeriodReset: "The original period cannot be used for a new advertisement. Enter a new start and end time.",
     backToList: "Back to list", delete: "Delete", deleteTitle: "Delete advertisement", deleteDescription: "This action can’t be undone. Are you sure you want to delete this advertisement?", deleteConfirm: "Confirm deletion", deleting: "Deleting…", deleteFailed: "Could not delete the advertisement. You can retry.",
     edit: "Edit", editTitle: "Edit advertisement", save: "Save", saving: "Saving…", cancel: "Cancel", mutationForbidden: "You do not have permission to change this advertisement.", conflict: "The advertisement status changed or a request references it. Check the latest status in the list.",
     tab: "Advertisements", create: "Create", createTitle: "Create advertisement", detail: "Advertisement details", createDraft: "Create draft", creatingDraft: "Creating…",
@@ -48,6 +50,7 @@ export const advertisementRecordText = {
     },
   },
   ko: {
+    duplicate: "복제", duplicatePeriodReset: "기존 게재 기간은 신규 광고 조건에 맞지 않습니다. 시작 및 종료 일시를 입력해 주세요.",
     backToList: "목록으로 돌아가기", delete: "삭제", deleteTitle: "광고 삭제", deleteDescription: "삭제한 광고는 복구할 수 없습니다. 삭제하시겠습니까?", deleteConfirm: "삭제 확인", deleting: "삭제 중…", deleteFailed: "광고를 삭제하지 못했습니다. 다시 시도할 수 있습니다.",
     edit: "편집", editTitle: "광고 편집", save: "저장", saving: "저장 중…", cancel: "취소", mutationForbidden: "이 광고를 변경할 권한이 없습니다.", conflict: "광고 상태가 변경되었거나 신청에서 참조 중입니다. 목록에서 최신 상태를 확인하세요.",
     tab: "광고 목록", create: "새로 만들기", createTitle: "새 광고 만들기", detail: "광고 상세", createDraft: "초안 만들기", creatingDraft: "만드는 중…",
