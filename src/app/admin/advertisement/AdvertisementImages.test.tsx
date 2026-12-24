@@ -70,15 +70,16 @@ describe("Advertisement image workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: t.retry }));
     await screen.findByText(t.empty); expect(api.remove).toHaveBeenCalledTimes(1);
   });
-  it("allows retrying a failed deletion in the same dialog", async () => {
+  it.each([409, 500])("shows the backend message for %s and allows retrying in the same dialog", async status => {
     api.principal.mockResolvedValue(snapshot(["image_read", "image_delete"]));
     api.list.mockResolvedValueOnce({ images: [image], nextCursor: null }).mockResolvedValue({ images: [], nextCursor: null });
-    api.remove.mockResolvedValueOnce({ ok: false, status: 500 });
+    const message = "広告キャンペーンで使用中の画像です。";
+    api.remove.mockResolvedValueOnce({ ok: false, status, message });
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: t.delete }));
     const dialog = within(screen.getByRole("dialog"));
     fireEvent.click(dialog.getByRole("button", { name: t.delete }));
-    expect(await dialog.findByRole("alert")).toHaveTextContent(t.deleteFailed);
+    expect(await dialog.findByRole("alert")).toHaveTextContent(message);
     fireEvent.click(dialog.getByRole("button", { name: t.delete }));
     await screen.findByText(t.empty);
     expect(api.remove).toHaveBeenCalledTimes(2);

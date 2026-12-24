@@ -11,12 +11,13 @@ type ImageText = I18nDictionary["admin"]["advertisement"]["images"];
 export function AdvertisementImageDeleteDialog({ identifier, t, children, onClose, onDeleted }: {
   identifier: string; t: ImageText; children: ReactNode; onClose: () => void; onDeleted: () => void;
 }) {
-  const { run, isRunning, isPending, data: status, isError } = useScopedMutation(async signal => {
+  const { run, isRunning, isPending, data: failure, isError } = useScopedMutation(async signal => {
     const result = await deleteAdvertisementImage(identifier, { signal });
     if (result.ok && !signal.aborted) onDeleted();
-    if (!result.ok) return result.status;
+    if (!result.ok) return result;
   });
-  const message = status === 409 ? t.imageInUse : status === 401 || status === 403 ? t.deleteForbidden : t.deleteFailed;
+  const status = failure?.status;
+  const message = failure?.message ?? (status === 409 ? t.imageInUse : status === 401 || status === 403 ? t.deleteForbidden : t.deleteFailed);
   return <Dialog.Root open onOpenChange={open => { if (!open && !isRunning()) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55" />
@@ -26,7 +27,7 @@ export function AdvertisementImageDeleteDialog({ identifier, t, children, onClos
         <Dialog.Title className="text-xl font-semibold">{t.deleteTitle}</Dialog.Title>
         <Dialog.Description className="my-4 text-sm">{t.deleteDescription}</Dialog.Description>
         {children}
-        {isError || status !== undefined ? <p role="alert" className="my-4 text-sm text-status-danger">{message}</p> : null}
+        {isError || failure ? <p role="alert" className="my-4 text-sm text-status-danger">{message}</p> : null}
         <div className="mt-5 flex justify-end gap-3">
           <button type="button" autoFocus disabled={isPending} className="rounded-lg border border-stroke-subtle px-4 py-2 disabled:opacity-60" onClick={onClose}>{t.deleteCancel}</button>
           <button type="button" disabled={isPending} className="rounded-lg bg-status-danger px-4 py-2 font-semibold text-on-primary disabled:opacity-60" onClick={() => run()}>{isPending ? t.deleting : t.delete}</button>

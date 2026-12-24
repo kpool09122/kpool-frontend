@@ -15,6 +15,11 @@ describe("Advertisement images gateway", () => {
   it.each([401, 403, 404, 409, 419, 429, 500])("keeps delete status %s without exposing errors", async status => {
     expect(await deleteAdvertisementImage(id, { fetchAdapter: vi.fn().mockResolvedValue(Response.json({ message: "secret" }, { status })) })).toEqual({ ok: false, status });
   });
+  it.each([409, 500, 503])("returns the public problem detail as the delete failure message for %s", async status => {
+    const detail = "広告で使用中のため削除できません。";
+    const fetchAdapter = vi.fn().mockResolvedValue(Response.json({ detail }, { status }));
+    expect(await deleteAdvertisementImage(id, { fetchAdapter })).toEqual({ ok: false, status, message: detail });
+  });
   it("rejects unexpected successful delete responses and network failure", async () => {
     expect(await deleteAdvertisementImage(id, { fetchAdapter: vi.fn().mockResolvedValue(Response.json({})) })).toEqual({ ok: false, status: 502 });
     expect(await deleteAdvertisementImage(id, { fetchAdapter: vi.fn().mockRejectedValue(new Error("secret")) })).toEqual({ ok: false, status: 502 });

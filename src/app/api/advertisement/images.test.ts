@@ -35,6 +35,20 @@ describe("Advertisement image BFF", () => {
     expect(response.status).toBe(status); expect(await response.json()).toEqual({ message: "Advertisement is temporarily unavailable." });
     expect(response.headers.get("set-cookie")).toContain("rotated");
   });
+  it.each([403, 404, 409, 422, 500, 503])("forwards only public delete detail for %s", async status => {
+    const detail = "この画像は削除できません。";
+    fetcher.mockResolvedValue(Response.json({ status, detail, message: "SQL secret", trace: ["private"] }, { status, headers: { "set-cookie": "session=rotated" } }));
+    const response = await DELETE(request("DELETE"), context);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ detail });
+    expect(response.headers.get("set-cookie")).toContain("rotated");
+  });
+  it("uses the backend's public error title when a 500 has no detail", async () => {
+    fetcher.mockResolvedValue(Response.json({ title: "Internal Server Error", message: "Private database error", trace: ["private"] }, { status: 500 }));
+    const response = await DELETE(request("DELETE"), context);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ detail: "Internal Server Error" });
+  });
   it("rejects unexpected delete success, redirects and network errors", async () => {
     for (const status of [200, 302]) {
       fetcher.mockResolvedValue(new Response(null, { status, headers: { "set-cookie": "session=rotated" } }));
