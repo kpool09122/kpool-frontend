@@ -94,8 +94,10 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]
   await expect(page.getByRole("heading", { name: item.wikiName })).toBeVisible();
   await expect(page.getByText(id, { exact: true })).toHaveCount(0);
   await expect(page.getByText(text.unpublished, { exact: true })).toBeVisible(); await expect(page.getByText(item.destinationUrl, { exact: true })).toBeVisible();
-  await expect(page.getByText(text.desktopImage, { exact: true })).toBeVisible();
-  await expect(page.getByText(text.mobileImage, { exact: true })).toBeVisible();
+  const detail = page.getByRole("region", { name: text.detail, exact: true });
+  await expect(detail.getByRole("img", { name: t.images.thumbnail })).toHaveCount(0);
+  await expect(detail.getByText(text.desktopImage, { exact: true })).toHaveCount(0);
+  await expect(detail.getByText(text.mobileImage, { exact: true })).toHaveCount(0);
   await page.getByRole("heading", { name: text.detail }).scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`advertisement-${locale}-${width}.png`), fullPage: true });
@@ -206,9 +208,14 @@ for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]
  let posts = 0; let payload: Record<string, unknown> = {};
  const source = { ...item, status: "active" };
  const targetWiki = { wikiIdentifier: next, name: "MISAMO", slug: "gr-misamo", language: locale };
- await page.route("**/api/wiki/translation-set-master-search?*", route => route.fulfill({ json: {
-  translationSetMasters: [{ translationSetIdentifier: next, resourceType: "group", wikis: [targetWiki] }],
- } }));
+ await page.route("**/api/wiki/translation-set-master-search?*", route => {
+  const query = new URL(route.request().url()).searchParams;
+  return route.fulfill({ json: {
+   translationSetMasters: query.get("resourceType") === "group" && query.get("keyword") === targetWiki.name
+    ? [{ translationSetIdentifier: next, resourceType: "group", wikis: [targetWiki] }]
+    : [],
+  } });
+ });
  // The reused assets need not appear on the first page; native radio validation must not block saving.
  await page.route("**/api/advertisement/images?*", route => route.fulfill({ json: { images: [{ imageIdentifier: next, imageUrl: item.imageUrl, uploadedAt: item.startsAt }], nextCursor: null } }));
  await page.route("**/api/advertisement/images/*", route => route.fulfill({ contentType: "image/webp", body: webp }));
