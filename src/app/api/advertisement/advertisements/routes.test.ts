@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, POST } from "./route";
-import { GET as detail } from "./[identifier]/route";
+import { GET as detail, PATCH, DELETE } from "./[identifier]/route";
 const id = "33333333-3333-4333-8333-333333333333";
 const payload = { wikiIdentifier: id, imageIdentifier: id, mobileImageIdentifier: "44444444-4444-4444-8444-444444444444", destinationUrl: "https://example.com", cpc: 20, budget: 500, startsAt: "2026-12-23T00:00:00Z", endsAt: "2026-12-24T00:00:00Z", autoRenew: true };
 const request = (method = "GET", body?: unknown, headers: Record<string,string> = {}) => new NextRequest("http://localhost/api/advertisement/advertisements?accountIdentifier=foreign&cursor=a%2Bb", { method, headers: { cookie: "session=secret", "accept-language": "ja", "x-xsrf-token": "csrf", "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -53,4 +53,52 @@ it("accepts loopback same origin with Host, rejects malformed upstream detail", 
  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ advertisementIdentifier: id })));
  const req = request("POST", payload, { origin: "http://127.0.0.1:3110", host: "127.0.0.1:3110" }); expect((await POST(req)).status).toBe(200);
  expect((await detail(request(), { params: Promise.resolve({ identifier: id }) })).status).toBe(502);
+});
+
+it("updates editable fields only and returns generated update response", async () => {
+ const { wikiIdentifier, ...editable } = payload;
+ const updated = { ...payload, advertisementIdentifier: id, status: "unpublished" };
+ const fetch = vi.fn().mockResolvedValue(Response.json(updated, { headers: { "set-cookie": "session=rotated" } })); vi.stubGlobal("fetch", fetch);
+ const response = await PATCH(request("PATCH", { ...payload, accountIdentifier: "forged" }), { params: Promise.resolve({ identifier: id }) });
+ expect(response.status).toBe(200); expect(await response.json()).toEqual(updated);
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual(editable);
+ expect(response.headers.get("set-cookie")).toContain("rotated");
+ expect(fetch).toHaveBeenCalledWith(`https://backend.test/api/v1/advertisement/advertisements/${id}`, expect.objectContaining({ method: "PATCH" }));
+ expect(wikiIdentifier).toBe(id);
+});
+it("deletes with no body, preserving cookies and no-store", async () => {
+ const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 204, headers: { "set-cookie": "session=rotated" } })); vi.stubGlobal("fetch", fetch);
+ const response = await DELETE(request("DELETE"), { params: Promise.resolve({ identifier: id }) });
+ expect(response.status).toBe(204); expect(await response.text()).toBe(""); expect(response.headers.get("set-cookie")).toContain("rotated");
+ expect(fetch).toHaveBeenCalledWith(`https://backend.test/api/v1/advertisement/advertisements/${id}`, expect.objectContaining({ method: "DELETE", cache: "no-store" }));
+});
+
+it.each([401,403,404,409,422,500])("masks mutation error %i with rotated cookies for both methods", async status => {
+ for (const method of ["PATCH", "DELETE"] as const) {
+ vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ message: "private", trace: "secret" }, { status, headers: { "set-cookie": "session=rotated" } })));
+ const response = await (method === "PATCH" ? PATCH(request(method, payload), { params: Promise.resolve({ identifier: id }) }) : DELETE(request(method), { params: Promise.resolve({ identifier: id }) }));
+ expect(response.status).toBe(status); expect(await response.text()).not.toMatch(/private|secret/); expect(response.headers.get("set-cookie")).toContain("rotated");
+ }
+});
+it("guards both mutation routes before upstream calls", async () => {
+ const fetch = vi.fn(); vi.stubGlobal("fetch", fetch); const context = { params: Promise.resolve({ identifier: id }) };
+ for (const method of ["PATCH", "DELETE"] as const) {
+ const run = (headers: Record<string,string>, identifier = id) => method === "PATCH" ? PATCH(request(method, payload, headers), { params: Promise.resolve({ identifier }) }) : DELETE(request(method, undefined, headers), { params: Promise.resolve({ identifier }) });
+ expect((await run({ cookie: "" })).status).toBe(401);
+ expect((await run({ "x-xsrf-token": "" })).status).toBe(419);
+ expect((await run({ origin: "https://evil.test" })).status).toBe(403);
+ expect((await run({ "sec-fetch-site": "cross-site" })).status).toBe(403);
+ expect((await run({}, "invalid")).status).toBe(404);
+ }
+ expect((await PATCH(request("PATCH", { ...payload, cpc: 1 }), context)).status).toBe(422);
+ expect((await PATCH(request("PATCH", { ...payload, destinationUrl: "data:text/html,secret" }), context)).status).toBe(422);
+ expect((await PATCH(request("PATCH", { ...payload, padding: "x".repeat(17000) }), context)).status).toBe(413);
+ expect((await PATCH(request("PATCH", payload, { "content-type": "text/plain" }), context)).status).toBe(415);
+ expect(fetch).not.toHaveBeenCalled();
+});
+it("masks invalid update responses with cookies and unexpected delete success", async () => {
+ vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { headers: { "set-cookie": "session=rotated" } })));
+ const response = await PATCH(request("PATCH", payload), { params: Promise.resolve({ identifier: id }) });
+ expect(response.status).toBe(502); expect(response.headers.get("set-cookie")).toContain("rotated");
+ expect((await DELETE(request("DELETE"), { params: Promise.resolve({ identifier: id }) })).status).toBe(502);
 });

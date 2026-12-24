@@ -1,10 +1,11 @@
 "use client";
 
+import { AdvertisementDeleteDialog } from "./AdvertisementDeleteDialog";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { advertisementErrorStatus, createAdvertisement, fetchAdvertisement, fetchAdvertisements, parseAdvertisementForm, type Advertisement, type AdvertisementForm, type AdvertisementSummary } from "@/gateways/advertisement/advertisements";
+import { advertisementErrorStatus, updateAdvertisement, createAdvertisement, fetchAdvertisement, fetchAdvertisements, parseAdvertisementForm, type Advertisement, type AdvertisementForm, type AdvertisementSummary } from "@/gateways/advertisement/advertisements";
 import { fetchAdvertisementImages } from "@/gateways/advertisement/advertisementImages";
 import { useAuthStore } from "@/gateways/auth/authStore";
 import { getAdminAccountScope } from "../accountScope";
@@ -22,14 +23,14 @@ const imageFields = [
   { key: "imageIdentifier", label: "desktopImage" },
   { key: "mobileImageIdentifier", label: "mobileImage" },
 ] as const;
-type Permissions = { scope: string; canRead: boolean; canCreate: boolean; canReadImages: boolean };
+type Permissions = { scope: string; canRead: boolean; canCreate: boolean; canUpdate: boolean; canDelete: boolean; canReadImages: boolean };
 function ErrorMessage({ status }: { status: number }) {
   const { t } = useAdmin(); const text = t.advertisement.records;
   return <p role="alert">{[401, 403].includes(status) ? text.forbidden : status === 404 ? text.missing : text.failed}</p>;
 }
 export function AdvertisementsPanel(props: Permissions) {
   const pathname = usePathname(); const { t } = useAdmin(); const text = t.advertisement.records;
-  if (pathname === `${root}/new`) return props.canCreate ? <AdvertisementCreateForm key={props.scope} {...props} /> : <p role="alert">{text.createForbidden}</p>;
+  if (pathname === `${root}/new`) return props.canCreate ? <AdvertisementFormEditor key={props.scope} {...props} /> : <p role="alert">{text.createForbidden}</p>;
   const identifier = pathname.startsWith(`${root}/`) ? pathname.slice(root.length + 1) : null;
   return <section aria-label={identifier ? text.detail : text.tab} className="min-w-0 space-y-5 rounded-lg border border-stroke-subtle bg-surface-raised p-4 sm:p-6">
     <header className="flex flex-wrap items-center justify-between gap-3">
@@ -139,12 +140,21 @@ function AdvertisementList({ scope }: Pick<Permissions, "scope">) {
 }
 function AdvertisementDetail({ identifier, ...props }: Permissions & { identifier: string }) {
   const { t } = useAdmin(); const text = t.advertisement.records;
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const client = useQueryClient();
   const detail = useQuery({ queryKey: ["advertisement-records", props.scope, "detail", identifier], queryFn: ({ signal }) => fetchAdvertisement(identifier, { signal }), ...queryOptions });
   if (detail.isPending) return <p role="status">{text.loading}</p>;
   if (detail.isError) return <div><ErrorMessage status={advertisementErrorStatus(detail.error)} /><button type="button" className={button} disabled={detail.isFetching} onClick={() => { void detail.refetch(); }}>{t.advertisement.retry}</button></div>;
   if (!detail.data) return null;
 
   const item = detail.data;
+  if (editing && props.canUpdate && item.status === "unpublished") return <AdvertisementFormEditor {...props} item={item} onCancel={() => setEditing(false)} onSaved={updated => {
+    client.setQueryData(["advertisement-records", props.scope, "detail", identifier], updated);
+    void client.invalidateQueries({ queryKey: ["advertisement-records", props.scope, "list"] });
+    setEditing(false);
+  }} />;
   return (
     <div className="min-w-0 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stroke-subtle pb-4">
@@ -154,6 +164,9 @@ function AdvertisementDetail({ identifier, ...props }: Permissions & { identifie
         </div>
         <AdvertisementStatus status={item.status} />
       </div>
+      {props.canDelete && item.status === "unpublished" ? <button type="button" ref={deleteButton} className={button} onClick={() => setDeleting(true)}>{text.delete}</button> : null}
+      {deleting && props.canDelete && item.status === "unpublished" ? <AdvertisementDeleteDialog returnFocus={deleteButton} item={item} scope={props.scope} onClose={() => setDeleting(false)} /> : null}
+      {props.canUpdate && item.status === "unpublished" ? <button type="button" className={button} onClick={() => setEditing(true)}>{text.edit}</button> : null}
       <div className={`grid min-w-0 items-start gap-5${props.canReadImages ? " lg:grid-cols-2" : ""}`}>
         <AdvertisementFacts item={item} />
         {props.canReadImages ? <AdvertisementPreviews item={item} /> : null}
@@ -161,10 +174,14 @@ function AdvertisementDetail({ identifier, ...props }: Permissions & { identifie
     </div>
   );
 }
-function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
+const localDateTime = (value: string) => {
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+};
+function AdvertisementFormEditor({ scope, canReadImages, item, onCancel, onSaved }: Permissions & { item?: Advertisement; onCancel?: () => void; onSaved?: (item: Advertisement) => void }) {
   const { t, locale, currentIdentity } = useAdmin(); const text = t.advertisement.records;
   const router = useRouter(); const client = useQueryClient();
-  const [form, setForm] = useState<AdvertisementForm>({ wikiIdentifier: "", imageIdentifier: "", mobileImageIdentifier: "", destinationUrl: "", cpc: "", budget: "", startsAt: "", endsAt: "", autoRenew: false });
+  const [form, setForm] = useState<AdvertisementForm>(() => item ? { wikiIdentifier: item.wikiIdentifier, imageIdentifier: item.imageIdentifier, mobileImageIdentifier: item.mobileImageIdentifier, destinationUrl: item.destinationUrl, cpc: (item.cpc / 100).toFixed(2), budget: (item.budget / 100).toFixed(2), startsAt: localDateTime(item.startsAt), endsAt: localDateTime(item.endsAt), autoRenew: item.autoRenew } : { wikiIdentifier: "", imageIdentifier: "", mobileImageIdentifier: "", destinationUrl: "", cpc: "", budget: "", startsAt: "", endsAt: "", autoRenew: false });
   const [saving, setSaving] = useState(false); const [error, setError] = useState<number | null>(null);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => { pending.current?.abort(); }, []);
@@ -178,6 +195,14 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
     event.preventDefault(); if (pending.current || saveDenied || !stillCurrent()) return;
     const payload = parseAdvertisementForm(form); if (!payload) { setError(422); return; }
     const controller = new AbortController(); pending.current = controller; setSaving(true); setError(null);
+    if (item) {
+      const result = await updateAdvertisement(item.advertisementIdentifier, payload, { signal: controller.signal });
+      if (controller.signal.aborted || !stillCurrent()) return;
+      pending.current = null; setSaving(false);
+      if (!result.ok) { setError(result.status); return; }
+      onSaved?.({ ...item, ...result.advertisement });
+      return;
+    }
     const result = await createAdvertisement(payload, { signal: controller.signal });
     if (controller.signal.aborted || !stillCurrent()) return;
     pending.current = null; setSaving(false);
@@ -194,21 +219,21 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
   ] as const;
   const selectable = images.data?.pages.flatMap(page => page.images) ?? [];
   const unique = selectable.filter((item, index) => selectable.findIndex(other => other.imageIdentifier === item.imageIdentifier) === index);
-  return <section aria-label={text.createTitle} className="min-w-0 space-y-5 rounded-lg border border-stroke-subtle bg-surface-raised p-4 sm:p-6">
+  return <section aria-label={item ? text.editTitle : text.createTitle} className="min-w-0 space-y-5 rounded-lg border border-stroke-subtle bg-surface-raised p-4 sm:p-6">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-xl font-semibold">{text.createTitle}</h2>
-      <Link className={backButton} href={root}>{text.back}</Link>
+      <h2 className="text-xl font-semibold">{item ? text.editTitle : text.createTitle}</h2>
+      {item ? <button type="button" className={button} disabled={saving} onClick={onCancel}>{text.cancel}</button> : <Link className={backButton} href={root}>{text.back}</Link>}
     </header>
     <form onSubmit={submit} className="min-w-0 space-y-5"><fieldset disabled={saving || saveDenied} className="min-w-0 space-y-5">
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
         <div className="min-w-0">
-          <WikiSearchSelect
+          {item ? <p>{text.targetWiki}: {item.wikiName?.trim() || text.unknownWiki}</p> : <WikiSearchSelect
             label={text.targetWiki}
             labelClassName="text-base"
             mode="wiki"
             disabled={saving || saveDenied}
             onSelectionChange={(identifier) => change("wikiIdentifier", identifier ?? "")}
-          />
+          />}
         </div>
         {inputs.map(([key, label, type, inputMode]) => (
           <label key={key} className="min-w-0 space-y-2">
@@ -216,6 +241,7 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
             <input
               required
               type={type}
+              step={type === "datetime-local" ? 1 : undefined}
               className={field}
               value={form[key]}
               inputMode={inputMode}
@@ -225,6 +251,7 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
           </label>
         ))}
       </div>
+      {item && canReadImages ? <AdvertisementPreviews item={{ ...item, imageIdentifier: form.imageIdentifier, mobileImageIdentifier: form.mobileImageIdentifier }} /> : null}
       <fieldset className="min-w-0 space-y-3"><legend>{text.image}</legend>
         {!canReadImages ? <p role="alert">{text.imageForbidden}</p> : <>
           {images.isPending ? <p role="status">{t.advertisement.images.loading}</p> : null}
@@ -248,7 +275,7 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
                             type="radio"
                             name={key}
                             aria-label={`${text[label]}, ${t.advertisement.images.uploadedAt} ${uploadedAt}`}
-                            required
+                            required={!item}
                             checked={form[key] === image.imageIdentifier}
                             onChange={() => change(key, image.imageIdentifier)}
                           />
@@ -268,12 +295,12 @@ function AdvertisementCreateForm({ scope, canReadImages }: Permissions) {
       <button
         type="submit"
         className={`${primaryButton} disabled:cursor-not-allowed disabled:opacity-60`}
-        disabled={!canReadImages || imageDenied || !form.imageIdentifier || !form.mobileImageIdentifier || !form.wikiIdentifier}
+        disabled={(!item && (!canReadImages || imageDenied)) || !form.imageIdentifier || !form.mobileImageIdentifier || !form.wikiIdentifier}
       >
-        {saving ? text.creatingDraft : text.createDraft}
+        {item ? (saving ? text.saving : text.save) : (saving ? text.creatingDraft : text.createDraft)}
       </button>
     </fieldset>
-    {error ? <p role="alert">{error === 422 ? text.invalid : [401,403].includes(error) ? text.createForbidden : error === 404 ? text.missing : text.saveFailed}</p> : null}
+    {error ? <p role="alert">{error === 422 ? text.invalid : [401,403].includes(error) ? (item ? text.mutationForbidden : text.createForbidden) : error === 409 ? text.conflict : error === 404 ? text.missing : text.saveFailed}</p> : null}
     </form>
   </section>;
 }

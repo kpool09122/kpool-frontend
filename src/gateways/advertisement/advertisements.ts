@@ -48,3 +48,23 @@ export const createAdvertisement = async (body: z.infer<typeof advertisementCrea
     return parsed.success ? { ok: true as const, identifier: parsed.data.advertisementIdentifier } : { ok: false as const, status: 502 };
   } catch { return { ok: false as const, status: 502 }; }
 };
+
+export const advertisementUpdateSchema = advertisementApiTypes.schemas.UpdateAdvertisementRequest.extend({ destinationUrl: httpUrl, cpc: advertisementApiTypes.schemas.UpdateAdvertisementRequest.shape.cpc.safe(), budget: advertisementApiTypes.schemas.UpdateAdvertisementRequest.shape.budget.safe() }).strip().refine(value => value.budget >= value.cpc && new Date(value.endsAt).getTime() > new Date(value.startsAt).getTime());
+export const advertisementUpdatedSchema = advertisementApiTypes.advertisementApi.api.find(endpoint => endpoint.method === "patch" && endpoint.path === "/advertisements/:advertisementIdentifier")!.response;
+export const updateAdvertisement = async (identifier: string, body: z.infer<typeof advertisementUpdateSchema>, { fetchAdapter = browserApiFetch, signal }: Options = {}) => {
+  const payload = advertisementUpdateSchema.safeParse(body);
+  if (!payload.success) return { ok: false as const, status: 422 };
+  try {
+    const response = await fetchAdapter(`/api/advertisement/advertisements/${encodeURIComponent(identifier)}`, { method: "PATCH", credentials: "include", cache: "no-store", headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify(payload.data), signal });
+    if (!response.ok) return { ok: false as const, status: response.status };
+    const parsed = advertisementUpdatedSchema.safeParse(await readApiErrorBody(response));
+    return parsed.success ? { ok: true as const, advertisement: parsed.data } : { ok: false as const, status: 502 };
+  } catch { return { ok: false as const, status: 502 }; }
+};
+
+export const deleteAdvertisement = async (identifier: string, { fetchAdapter = browserApiFetch, signal }: Options = {}) => {
+  try {
+    const response = await fetchAdapter(`/api/advertisement/advertisements/${encodeURIComponent(identifier)}`, { method: "DELETE", credentials: "include", cache: "no-store", headers: { Accept: "application/json" }, signal });
+    return response.status === 204 ? { ok: true as const } : { ok: false as const, status: response.ok ? 502 : response.status };
+  } catch { return { ok: false as const, status: 502 }; }
+};

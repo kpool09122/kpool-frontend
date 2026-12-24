@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAdvertisement, fetchAdvertisements, fetchAdvertisement, parseAdvertisementForm } from "./advertisements";
+import { createAdvertisement, updateAdvertisement, deleteAdvertisement, fetchAdvertisements, fetchAdvertisement, parseAdvertisementForm } from "./advertisements";
 const id = "33333333-3333-4333-8333-333333333333";
 const mobileImageIdentifier = "44444444-4444-4444-8444-444444444444";
 const form = { wikiIdentifier: id, imageIdentifier: id, mobileImageIdentifier, destinationUrl: "https://example.com", cpc: "0.20", budget: "12.34", startsAt: "2026-12-23T00:00", endsAt: "2026-12-24T00:00", autoRenew: true };
@@ -28,4 +28,18 @@ describe("advertisements gateway", () => {
     expect(await createAdvertisement(parseAdvertisementForm(form)!, { fetchAdapter })).toEqual({ ok: false, status });
     await expect(fetchAdvertisement(id, { fetchAdapter })).rejects.toMatchObject({ status, message: "Advertisements unavailable." });
   });
+});
+
+it("updates without immutable fields and requires 204 for deletion", async () => {
+ const fetchAdapter = vi.fn().mockResolvedValueOnce(Response.json(item)).mockResolvedValueOnce(new Response(null, { status: 204 })).mockResolvedValueOnce(Response.json({}));
+ expect(await updateAdvertisement(id, parseAdvertisementForm(form)!, { fetchAdapter })).toMatchObject({ ok: true, advertisement: item });
+ expect(JSON.parse(fetchAdapter.mock.calls[0][1].body)).not.toHaveProperty("wikiIdentifier");
+ expect(await deleteAdvertisement(id, { fetchAdapter })).toEqual({ ok: true });
+ expect(await deleteAdvertisement(id, { fetchAdapter })).toEqual({ ok: false, status: 502 });
+});
+
+it.each([401,403,404,409,422,500])("retains mutation status %i", async status => {
+ const fetchAdapter = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ trace: "private" }, { status })));
+ expect(await updateAdvertisement(id, parseAdvertisementForm(form)!, { fetchAdapter })).toEqual({ ok: false, status });
+ expect(await deleteAdvertisement(id, { fetchAdapter })).toEqual({ ok: false, status });
 });

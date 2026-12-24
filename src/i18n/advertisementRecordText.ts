@@ -1,5 +1,7 @@
 export const advertisementRecordText = {
   ja: {
+    delete: "広告を削除", deleteTitle: "未公開広告を削除", deleteDescription: "この広告を削除します。画像素材は削除されません。", deleteConfirm: "削除する", deleting: "削除中…", deleteFailed: "広告を削除できませんでした。再試行できます。",
+    edit: "編集", editTitle: "未公開広告の編集", save: "保存", saving: "保存中…", cancel: "キャンセル", mutationForbidden: "この広告を操作する権限がありません。", conflict: "広告の状態が変わったか、申請から参照されています。一覧から最新の状態を確認してください。",
     tab: "広告一覧", create: "新規作成", createTitle: "広告の新規作成", detail: "広告詳細", createDraft: "下書きを作成", creatingDraft: "作成中…",
     targetWiki: "掲載先 Wiki", unknownWiki: "Wiki 名未設定", image: "自社画像", destination: "遷移先 URL", cpc: "CPC (USD)", budget: "上限予算 (USD)", starts: "開始日時", ends: "終了日時", autoRenew: "自動更新",
     desktopImage: "PC 用画像", mobileImage: "モバイル用画像", status: "ステータス",
@@ -8,6 +10,8 @@ export const advertisementRecordText = {
     amountPlaceholder: "最小 0.20、小数第2位まで",
   },
   en: {
+    delete: "Delete advertisement", deleteTitle: "Delete unpublished advertisement", deleteDescription: "Delete this advertisement. Image materials will not be deleted.", deleteConfirm: "Confirm deletion", deleting: "Deleting…", deleteFailed: "Could not delete the advertisement. You can retry.",
+    edit: "Edit", editTitle: "Edit unpublished advertisement", save: "Save", saving: "Saving…", cancel: "Cancel", mutationForbidden: "You do not have permission to change this advertisement.", conflict: "The advertisement status changed or a request references it. Check the latest status in the list.",
     tab: "Advertisements", create: "Create", createTitle: "Create advertisement", detail: "Advertisement details", createDraft: "Create draft", creatingDraft: "Creating…",
     targetWiki: "Target Wiki", unknownWiki: "Unnamed Wiki", image: "Corporation image", destination: "Destination URL", cpc: "CPC (USD)", budget: "Budget limit (USD)", starts: "Starts at", ends: "Ends at", autoRenew: "Auto renew",
     desktopImage: "Desktop image", mobileImage: "Mobile image", status: "Status",
@@ -16,6 +20,8 @@ export const advertisementRecordText = {
     amountPlaceholder: "Min. 0.20, up to 2 decimals",
   },
   ko: {
+    delete: "광고 삭제", deleteTitle: "미공개 광고 삭제", deleteDescription: "이 광고를 삭제합니다. 이미지 소재는 삭제되지 않습니다.", deleteConfirm: "삭제 확인", deleting: "삭제 중…", deleteFailed: "광고를 삭제하지 못했습니다. 다시 시도할 수 있습니다.",
+    edit: "편집", editTitle: "미공개 광고 편집", save: "저장", saving: "저장 중…", cancel: "취소", mutationForbidden: "이 광고를 변경할 권한이 없습니다.", conflict: "광고 상태가 변경되었거나 신청에서 참조 중입니다. 목록에서 최신 상태를 확인하세요.",
     tab: "광고 목록", create: "새로 만들기", createTitle: "새 광고 만들기", detail: "광고 상세", createDraft: "초안 만들기", creatingDraft: "만드는 중…",
     targetWiki: "게재 Wiki", unknownWiki: "이름 없는 Wiki", image: "법인 이미지", destination: "이동 URL", cpc: "CPC (USD)", budget: "예산 한도 (USD)", starts: "시작 일시", ends: "종료 일시", autoRenew: "자동 갱신",
     desktopImage: "PC용 이미지", mobileImage: "모바일용 이미지", status: "상태",

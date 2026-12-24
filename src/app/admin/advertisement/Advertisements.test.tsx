@@ -7,11 +7,11 @@ import { useAuthStore } from "@/gateways/auth/authStore";
 const id = "33333333-3333-4333-8333-333333333333";
 const other = "44444444-4444-4444-8444-444444444444";
 const searchWikis = vi.hoisted(() => vi.fn());
-const api = vi.hoisted(() => ({ path: "/admin/advertisement/advertisements", push: vi.fn(), list: vi.fn(), detail: vi.fn(), create: vi.fn(), principal: vi.fn(), images: vi.fn(), identity: { identityIdentifier: "33333333-3333-4333-8333-333333333333", accountIdentifier: "33333333-3333-4333-8333-333333333333", accountPrincipalIdentifier: "33333333-3333-4333-8333-333333333333", email: "member@example.com", language: "ja", identityName: "Member", accountType: "corporation", accountPrincipalStatus: "active" as const, account: { status: "active" } } }));
+const api = vi.hoisted(() => ({ path: "/admin/advertisement/advertisements", push: vi.fn(), list: vi.fn(), detail: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), principal: vi.fn(), images: vi.fn(), identity: { identityIdentifier: "33333333-3333-4333-8333-333333333333", accountIdentifier: "33333333-3333-4333-8333-333333333333", accountPrincipalIdentifier: "33333333-3333-4333-8333-333333333333", email: "member@example.com", language: "ja", identityName: "Member", accountType: "corporation", accountPrincipalStatus: "active" as const, account: { status: "active" } } }));
 vi.mock("next/navigation", () => ({ usePathname: () => api.path, useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: api.push }) }));
 vi.mock("../AdminProvider", () => ({ useAdmin: () => ({ currentIdentity: api.identity, t: dictionaries.ja.admin, locale: "ja" }) }));
 vi.mock("@/gateways/advertisement/advertisementPrincipal", async load => ({ ...await load<typeof import("@/gateways/advertisement/advertisementPrincipal")>(), getAdvertisementPrincipal: api.principal }));
-vi.mock("@/gateways/advertisement/advertisements", async load => ({ ...await load<typeof import("@/gateways/advertisement/advertisements")>(), fetchAdvertisements: api.list, fetchAdvertisement: api.detail, createAdvertisement: api.create }));
+vi.mock("@/gateways/advertisement/advertisements", async load => ({ ...await load<typeof import("@/gateways/advertisement/advertisements")>(), fetchAdvertisements: api.list, fetchAdvertisement: api.detail, createAdvertisement: api.create, updateAdvertisement: api.update, deleteAdvertisement: api.delete }));
 vi.mock("@/gateways/advertisement/advertisementImages", async load => ({ ...await load<typeof import("@/gateways/advertisement/advertisementImages")>(), fetchAdvertisementImages: api.images, fetchAdvertisementImageBlob: async () => null }));
 vi.mock("@/gateways/wiki/translationSetMasterSearchBrowserApi", () => ({ fetchAllTranslationSetMasterSearch: searchWikis }));
 const item = { advertisementIdentifier: id, wikiIdentifier: id, wikiName: "TWICE", imageIdentifier: id, imageUrl: "https://untrusted.test", mobileImageIdentifier: other, mobileImageUrl: "https://untrusted.test/mobile", cpc: 20, budget: 1234, startsAt: "2026-12-23T00:00:00Z", endsAt: "2026-12-24T00:00:00Z", status: "unpublished", destinationUrl: "https://example.com", autoRenew: true };
@@ -111,4 +111,89 @@ it("hides create for read-only principals", async () => { api.principal.mockReso
 it("discards old-account detail on account switch", async () => {
  api.path += `/${id}`; const view = mount(); await screen.findByText("https://example.com");
  act(() => useAuthStore.setState({ identity: { ...api.identity, accountIdentifier: other }, sessionVersion: 2 })); view.rerender(view.tree()); expect(screen.queryByText("https://example.com")).not.toBeInTheDocument();
+});
+
+it("edits existing values, cancels without saving and saves directly", async () => {
+ api.path += `/${id}`; api.principal.mockResolvedValue(snapshot(["advertisement_read", "advertisement_update", "image_read"]));
+ mount(); await screen.findByText("https://example.com");
+ fireEvent.click(screen.getByRole("button", { name: "編集" }));
+ expect(screen.getByLabelText("遷移先 URL")).toHaveValue(item.destinationUrl);
+ fireEvent.click(screen.getByRole("button", { name: "キャンセル" }));
+ expect(screen.queryByLabelText("遷移先 URL")).not.toBeInTheDocument();
+ expect(api.update).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole("button", { name: "編集" }));
+ fireEvent.change(screen.getByLabelText("遷移先 URL"), { target: { value: "https://updated.example.com" } });
+ api.update.mockResolvedValue({ ok: true, advertisement: { ...item, destinationUrl: "https://updated.example.com" } });
+ fireEvent.click(screen.getByRole("button", { name: "保存" }));
+ await screen.findByText("https://updated.example.com");
+ expect(api.update).toHaveBeenCalledWith(id, expect.objectContaining({ imageIdentifier: id, mobileImageIdentifier: other, cpc: 20 }), expect.anything());
+ expect(api.create).not.toHaveBeenCalled();
+});
+
+it("confirms deletion, cancels safely, prevents duplicate submission and returns to list", async () => {
+ api.path += `/${id}`; api.principal.mockResolvedValue(snapshot(["advertisement_read", "advertisement_delete"]));
+ const view = mount(); await screen.findByText(item.destinationUrl);
+ fireEvent.click(screen.getByRole("button", { name: "広告を削除" }));
+ expect(screen.getByRole("dialog")).toHaveTextContent("TWICE");
+ expect(screen.getByRole("dialog")).toHaveTextContent("画像素材は削除されません");
+ fireEvent.click(screen.getByRole("button", { name: "キャンセル" })); expect(api.delete).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole("button", { name: "広告を削除" }));
+ let finish!: (value: unknown) => void;
+ api.delete.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+ const invalidate = vi.spyOn(view.client, "invalidateQueries");
+ const confirm = screen.getByRole("button", { name: "削除する" }); fireEvent.click(confirm); fireEvent.click(confirm);
+ await waitFor(() => expect(api.delete).toHaveBeenCalledTimes(1));
+ await act(async () => finish({ ok: true }));
+ expect(api.push).toHaveBeenCalledWith("/admin/advertisement/advertisements"); expect(invalidate).toHaveBeenCalled();
+});
+
+it.each(["active", "stopped", "unpublished"])("hides unavailable operations for %s and read-only permission", async status => {
+ api.path += `/${id}`; api.detail.mockResolvedValue({ ...item, status });
+ api.principal.mockResolvedValue(snapshot(status === "unpublished" ? ["advertisement_read"] : ["advertisement_read", "advertisement_update", "advertisement_delete"]));
+ mount(); await screen.findByText(item.destinationUrl);
+ expect(screen.queryByRole("button", { name: "編集" })).not.toBeInTheDocument(); expect(screen.queryByRole("button", { name: "広告を削除" })).not.toBeInTheDocument();
+});
+it.each([403,409,422,500])("preserves edit values and displays save error %i", async status => {
+ api.path += `/${id}`; api.principal.mockResolvedValue(snapshot(["advertisement_read", "advertisement_update"])); api.update.mockResolvedValue({ ok: false, status });
+ mount(); await screen.findByText(item.destinationUrl); fireEvent.click(screen.getByRole("button", { name: "編集" }));
+ fireEvent.change(screen.getByLabelText("遷移先 URL"), { target: { value: "https://retained.example.com" } });
+ fireEvent.click(screen.getByRole("button", { name: "保存" }));
+ const text = dictionaries.ja.admin.advertisement.records;
+ await screen.findByText(status === 403 ? text.mutationForbidden : status === 409 ? text.conflict : status === 422 ? text.invalid : text.saveFailed);
+ expect(screen.getByLabelText("遷移先 URL")).toHaveValue("https://retained.example.com");
+ expect(api.push).not.toHaveBeenCalled();
+});
+it.each([403,409,404,500])("displays deletion error %i without leaving detail", async status => {
+ api.path += `/${id}`; api.principal.mockResolvedValue(snapshot(["advertisement_read", "advertisement_delete"])); api.delete.mockResolvedValue({ ok: false, status });
+ mount(); await screen.findByText(item.destinationUrl); fireEvent.click(screen.getByRole("button", { name: "広告を削除" })); fireEvent.click(screen.getByRole("button", { name: "削除する" }));
+ const text = dictionaries.ja.admin.advertisement.records;
+ await screen.findByText(status === 403 ? text.mutationForbidden : status === 409 ? text.conflict : status === 404 ? text.missing : text.deleteFailed);
+ expect(api.push).not.toHaveBeenCalled(); expect(screen.getByRole("dialog")).toBeVisible();
+});
+it.each(["update", "delete"] as const)("aborts %s and ignores late result after account/session switch", async operation => {
+ api.path += `/${id}`; api.principal.mockResolvedValue(snapshot(["advertisement_read", "advertisement_update", "advertisement_delete"]));
+ let finish!: (value: unknown) => void; api[operation].mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+ const view = mount(); await screen.findByText(item.destinationUrl);
+ fireEvent.click(screen.getByRole("button", { name: operation === "update" ? "編集" : "広告を削除" }));
+ const submit = screen.getByRole("button", { name: operation === "update" ? "保存" : "削除する" }); fireEvent.click(submit); fireEvent.click(submit);
+ await waitFor(() => expect(api[operation]).toHaveBeenCalledTimes(1));
+ const signal = api[operation].mock.calls[0][operation === "update" ? 2 : 1].signal as AbortSignal;
+ const setData = vi.spyOn(view.client, "setQueryData"); const invalidate = vi.spyOn(view.client, "invalidateQueries");
+ act(() => useAuthStore.setState({ identity: { ...api.identity, accountIdentifier: other }, sessionVersion: 2 })); view.rerender(view.tree());
+ expect(signal.aborted).toBe(true); await act(async () => finish({ ok: true, advertisement: { ...item, destinationUrl: "https://late.example.com" } }));
+ expect(api.push).not.toHaveBeenCalled(); expect(setData).not.toHaveBeenCalled(); expect(invalidate).not.toHaveBeenCalled(); expect(screen.queryByDisplayValue(item.destinationUrl)).not.toBeInTheDocument(); expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("saves changed image, USD, period and auto-renew fields using update only", async () => {
+ api.path += `/${id}`; api.principal.mockResolvedValue(snapshot(["advertisement_read", "advertisement_update", "image_read"]));
+ api.update.mockResolvedValue({ ok: true, advertisement: { ...item, imageIdentifier: other, mobileImageIdentifier: id, cpc: 25, budget: 1000, autoRenew: false } });
+ mount(); await screen.findByText(item.destinationUrl); fireEvent.click(screen.getByRole("button", { name: "編集" }));
+ fireEvent.click((await screen.findAllByRole("radio", { name: /^PC 用画像/ }))[1]); fireEvent.click(screen.getAllByRole("radio", { name: /^モバイル用画像/ })[0]);
+ fireEvent.change(screen.getByLabelText("CPC (USD)"), { target: { value: "0.25" } });
+ fireEvent.change(screen.getByLabelText("上限予算 (USD)"), { target: { value: "10.00" } });
+ fireEvent.change(screen.getByLabelText("開始日時"), { target: { value: "2027-01-01T10:20:30" } });
+ fireEvent.change(screen.getByLabelText("終了日時"), { target: { value: "2027-01-02T10:20:30" } });
+ fireEvent.click(screen.getByLabelText("自動更新")); fireEvent.click(screen.getByRole("button", { name: "保存" }));
+ await waitFor(() => expect(api.update).toHaveBeenCalledWith(id, expect.objectContaining({ imageIdentifier: other, mobileImageIdentifier: id, cpc: 25, budget: 1000, autoRenew: false, startsAt: new Date("2027-01-01T10:20:30").toISOString().replace(".000Z", "Z"), endsAt: new Date("2027-01-02T10:20:30").toISOString().replace(".000Z", "Z") }), expect.anything()));
+ expect(api.create).not.toHaveBeenCalled();
 });

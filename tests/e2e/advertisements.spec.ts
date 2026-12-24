@@ -96,3 +96,57 @@ test("read-only direct detail, forbidden refetch and create denied", async ({ pa
   await page.goto("/admin/advertisement/advertisements/new"); await expect(page.getByText(t.createForbidden)).toBeVisible(); expect(reads).toBe(readsBeforeCreate);
   status = 403; await page.goto(`/admin/advertisement/advertisements/${id}`); await expect(page.getByText(t.forbidden)).toBeVisible(); await expect(page.getByText(item.destinationUrl)).toHaveCount(0);
 });
+
+for (const locale of ["ja", "en", "ko"] as const) for (const width of [1280,390]) test(`${locale} ${width}px: edit, cancel, save conflict retry, delete cancellation and confirmation`, async ({ page }, testInfo) => {
+ await page.setViewportSize({ width, height: 900 });
+ await prepare(page, locale, ["advertisement_read", "advertisement_update", "advertisement_delete", "image_read"]);
+ const text = dictionaries[locale].admin.advertisement.records;
+ let current = { ...item }, patches = 0, deletes = 0, removed = false, lists = 0;
+ // Existing selections need not appear in the first page of the image library.
+ await page.route("**/api/advertisement/images?*", route => route.fulfill({ json: { images: [{ imageIdentifier: next, imageUrl: item.imageUrl, uploadedAt: item.startsAt }], nextCursor: null } }));
+ await page.route("**/api/advertisement/images/*", route => route.fulfill({ contentType: "image/webp", body: webp }));
+ await page.route("**/api/advertisement/advertisements?*", route => { lists++; return route.fulfill({ json: { advertisements: removed ? [] : [current], nextCursor: null } }); });
+ await page.route(`**/api/advertisement/advertisements/${id}`, route => {
+  const method = route.request().method();
+  if (method === "PATCH") {
+   patches++; const payload = route.request().postDataJSON();
+   expect(payload).not.toHaveProperty("wikiIdentifier"); expect(payload).not.toHaveProperty("accountIdentifier");
+   expect(payload.imageIdentifier).toBe(item.imageIdentifier); expect(payload.mobileImageIdentifier).toBe(item.mobileImageIdentifier);
+   expect(payload.startsAt).toBe(item.startsAt); expect(payload.endsAt).toBe(item.endsAt);
+   if (patches === 1) return route.fulfill({ status: 409, json: {} });
+   current = { ...current, ...payload };
+   return route.fulfill({ json: { ...payload, advertisementIdentifier: id, wikiIdentifier: item.wikiIdentifier, status: "unpublished" } });
+  }
+  if (method === "DELETE") { deletes++; removed = true; return route.fulfill({ status: 204 }); }
+  return route.fulfill({ json: current });
+ });
+ await page.goto("/admin/advertisement/advertisements"); await page.getByRole("link", { name: "TWICE", exact: true }).click();
+ await page.getByRole("button", { name: text.edit, exact: true }).click();
+ await expect(page.getByLabel(text.destination)).toHaveValue(item.destinationUrl);
+ await expect(page.getByRole("combobox", { name: text.targetWiki })).toHaveCount(0);
+ await page.getByRole("button", { name: text.cancel, exact: true }).click(); expect(patches).toBe(0);
+ await page.getByRole("button", { name: text.edit, exact: true }).click();
+ await page.getByLabel(text.destination).fill("https://updated.example.com");
+ await expect(page.getByRole("radio")).toHaveCount(2);
+ await expect(page.getByRole("img", { name: dictionaries[locale].admin.advertisement.images.thumbnail })).toHaveCount(3);
+ await page.getByRole("button", { name: text.save, exact: true }).click(); await expect(page.getByText(text.conflict)).toBeVisible();
+ await expect(page.getByLabel(text.destination)).toHaveValue("https://updated.example.com");
+ await page.getByRole("button", { name: text.save, exact: true }).click();
+ await expect(page.getByText("https://updated.example.com", { exact: true })).toBeVisible();
+ await page.getByRole("link", { name: text.back }).click();
+ await expect.poll(() => lists).toBeGreaterThan(1); await page.getByRole("link", { name: "TWICE", exact: true }).click();
+ await expect(page.getByText("https://updated.example.com", { exact: true })).toBeVisible();
+ await page.getByRole("button", { name: text.delete, exact: true }).click();
+ await expect(page.getByRole("dialog")).toContainText(text.deleteDescription);
+ await page.getByRole("button", { name: text.cancel, exact: true }).click(); expect(deletes).toBe(0);
+ await expect(page.getByRole("button", { name: text.delete, exact: true })).toBeFocused();
+ await page.getByRole("button", { name: text.delete, exact: true }).click();
+ await expect(page.getByRole("dialog")).toContainText("TWICE");
+ expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+ await page.screenshot({ path: testInfo.outputPath(`advertisement-delete-${locale}-${width}.png`), fullPage: true });
+ const beforeDelete = lists;
+ await page.getByRole("button", { name: text.deleteConfirm, exact: true }).click();
+ await expect(page).toHaveURL(/\/admin\/advertisement\/advertisements$/);
+ await expect(page.getByText(text.empty, { exact: true })).toBeVisible();
+ expect(lists).toBeGreaterThan(beforeDelete); expect(patches).toBe(2); expect(deletes).toBe(1);
+});
