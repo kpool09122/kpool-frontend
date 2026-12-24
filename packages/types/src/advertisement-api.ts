@@ -305,7 +305,7 @@ const endpoints = makeApi([
     method: "post",
     path: "/advertisements",
     alias: "AdvertisementOperations_createAdvertisement",
-    description: `Create an unpublished advertisement, not a request or delivery. Requires active direct membership of the selected corporation Account, active Advertisement Principal and fresh advertisement_create permission (initially Administrator only). Account and actor are resolved by the server. Wiki must exist. imageIdentifier is the desktop image and mobileImageIdentifier is the mobile image. Both fields are required. Both images must belong to the corporation. A missing or foreign image or a missing Wiki returns 404; permission failure returns 403; invalid URL, USD-cent amounts or period return 422. Stop/resume cannot activate an unpublished advertisement. Existing approved advertisements retain their active/stopped behavior. Submission and initial publication are out of scope.`,
+    description: `Create an unpublished advertisement, not a request or delivery. Requires active direct membership of the selected corporation Account, active Advertisement Principal and fresh advertisement_create permission (initially Administrator only). Account and actor are resolved by the server. Wiki must exist. imageIdentifier is the desktop image and mobileImageIdentifier is the mobile image. Both fields are required. Both images must belong to the corporation. The start time cannot be in the past. A missing or foreign image or a missing Wiki returns 404; permission failure returns 403; invalid URL, USD-cent amounts or period return 422. Stop/resume cannot activate an unpublished advertisement. Existing approved advertisements retain their active/stopped behavior. Submission and initial publication are out of scope.`,
     requestFormat: "json",
     parameters: [
       {
@@ -426,7 +426,7 @@ const endpoints = makeApi([
     method: "patch",
     path: "/advertisements/:advertisementIdentifier",
     alias: "AdvertisementOperations_updateAdvertisement",
-    description: `Directly update only an unpublished advertisement without any pending review request in the server-resolved corporation Account. Requires active direct membership, active Advertisement Principal and fresh advertisement_update permission (initially Administrator only). Does not require advertisement_read, advertisement_create or image_read. All editable fields are required and validated together using creation constraints, including corporation ownership of both images, HTTP(S) URL, USD-cent CPC/budget and a valid UTC contract period. Preserves identifier, Account, Wiki and unpublished status; creates no review request. Returns the updated advertisement. Permission failure returns 403; missing/foreign advertisement or image returns 404; active/stopped advertisements or pending review return 409; invalid input returns 422.`,
+    description: `Directly update only an unpublished advertisement without any pending review request in the server-resolved corporation Account. Requires active direct membership, active Advertisement Principal and fresh advertisement_update permission (initially Administrator only). Does not require advertisement_read, advertisement_create or image_read. All editable fields are required and validated together using creation constraints, including corporation ownership of both images, HTTP(S) URL, USD-cent CPC/budget and a valid UTC contract period. A changed start time cannot be in the past; an existing past start time can be retained when editing other fields. Preserves identifier, Account, Wiki and unpublished status; creates no review request. Returns the updated advertisement. Permission failure returns 403; missing/foreign advertisement or image returns 404; active/stopped advertisements or pending review return 409; invalid input returns 422.`,
     requestFormat: "json",
     parameters: [
       {
@@ -670,7 +670,7 @@ const endpoints = makeApi([
     method: "delete",
     path: "/images/:imageIdentifier",
     alias: "ImageOperations_deleteImage",
-    description: `Delete an image in the effective corporation Account. Requires active direct membership, active Advertisement Principal and fresh image_delete permission (initially Administrator only, not Owners/Default alone). Foreign or absent images return 404; insufficient permission returns 403. After DB commit the image is unavailable from listing and preview. WebP deletion is attempted after commit; storage failure is reported and the API still returns 204.`,
+    description: `Delete an image in the effective corporation Account. Requires active direct membership, active Advertisement Principal and fresh image_delete permission (initially Administrator only, not Owners/Default alone). Foreign or absent images return 404; insufficient permission returns 403. If an advertisement or advertisement request references the image as its desktop or mobile image, returns 409 without deleting the image. After DB commit the image is unavailable from listing and preview. WebP deletion is attempted after commit; storage failure is reported and the API still returns 204.`,
     requestFormat: "json",
     parameters: [
       {
@@ -694,6 +694,11 @@ const endpoints = makeApi([
       {
         status: 404,
         description: `The server cannot find the requested resource.`,
+        schema: KPool_Common_ProblemDetails,
+      },
+      {
+        status: 409,
+        description: `The request conflicts with the current state of the server.`,
         schema: KPool_Common_ProblemDetails,
       },
       {
