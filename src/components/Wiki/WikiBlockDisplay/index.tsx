@@ -15,6 +15,7 @@ import { WikiBlockImage } from "../WikiBlockImage";
 type WikiBlockDisplayProps = {
   googleTrendsSearchTerm?: string;
   block: WikiBlock;
+  mountEmbeds?: boolean;
   language?: string;
   showEditableImageOverlay?: boolean;
   textClassName?: string;
@@ -30,6 +31,7 @@ const tableCellClassName = `${textWrapClassName} border-b border-stroke-subtle p
 export function WikiBlockDisplay({
   googleTrendsSearchTerm = "",
   block,
+  mountEmbeds = true,
   language = "ja",
   showEditableImageOverlay = false,
   onSelectImage,
@@ -187,9 +189,9 @@ export function WikiBlockDisplay({
       );
     }
     case "google_trends":
-      return <WikiGoogleTrends searchTerm={googleTrendsSearchTerm} language={language} />;
+      return mountEmbeds ? <WikiGoogleTrends searchTerm={googleTrendsSearchTerm} language={language} /> : null;
     case "embed":
-      return <WikiEmbedFrame block={block} />;
+      return mountEmbeds ? <WikiEmbedFrame block={block} /> : null;
     case "quote":
       return (
         <blockquote className={`${textWrapClassName} border-l-4 border-text-muted/30 pl-4 text-lg leading-8 text-text-strong`}>

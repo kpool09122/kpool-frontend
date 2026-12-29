@@ -591,6 +591,12 @@ export const createMockWikiDetail = (
                 content:
                   "The visual direction mixes marine tailoring, brushed metal details, and sunset-toned lighting for a polished but lived-in stage mood.",
               },
+              {
+                blockKey: "block-overview-style-link",
+                blockType: "text",
+                displayOrder: 20,
+                content: "See [[gr-twice|TWICE]].",
+              },
             ],
           },
         ],
