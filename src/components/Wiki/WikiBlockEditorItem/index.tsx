@@ -19,6 +19,7 @@ type WikiBlockEditorItemProps = {
   disabled?: boolean;
   isEditing: boolean;
   language: string;
+  mountEmbeds?: boolean;
   onEdit: () => void;
   onCancel: () => void;
   onSave: (changes: Partial<WikiBlock>) => void;
@@ -38,6 +39,7 @@ export function WikiBlockEditorItem({
   disabled = false,
   isEditing,
   language,
+  mountEmbeds = true,
   onEdit,
   onCancel,
   onSave,
@@ -84,11 +86,12 @@ export function WikiBlockEditorItem({
         {reorder?.handle}
       </div>
       {block.blockType === "google_trends" ? (
-        <WikiGoogleTrends searchTerm={googleTrendsSearchTerm} language={language} disabled={disabled} />
+        mountEmbeds && <WikiGoogleTrends searchTerm={googleTrendsSearchTerm} language={language} disabled={disabled} />
       ) : <WikiBlockDisplay
         googleTrendsSearchTerm={googleTrendsSearchTerm}
         block={block}
         language={language}
+        mountEmbeds={mountEmbeds}
         showEditableImageOverlay
         onSelectImage={!disabled && onRequestImage ? (index) => {
           onRequestImage((image) => {
