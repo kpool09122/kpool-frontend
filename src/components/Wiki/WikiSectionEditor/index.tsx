@@ -28,6 +28,7 @@ import type { WikiImagePicker } from "../WikiImageLibrary/types";
 
 type WikiSectionEditorProps = {
   googleTrendsSearchTerm?: string;
+  ancestorsVisible?: boolean;
   disabled?: boolean;
   editingId: string | null;
   language: string;
@@ -81,6 +82,7 @@ function WikiSectionForm({
 
 export function WikiSectionEditor({
   googleTrendsSearchTerm = "",
+  ancestorsVisible = true,
   disabled = false,
   editingId,
   language,
@@ -104,9 +106,21 @@ export function WikiSectionEditor({
   const sectionEditorId: WikiContentEditorId = `section:${section.sectionKey}`;
   const [isOpen, setIsOpen] = useState(true);
   const [isActionsOpen, setIsActionsOpen] = useState(false);
+  const [previousAncestorsVisible, setPreviousAncestorsVisible] = useState(ancestorsVisible);
+  const bodyId = useId();
   const actionsRef = useRef<HTMLDivElement>(null);
   const actionsButtonRef = useRef<HTMLButtonElement>(null);
   const actionsId = useId();
+  const isVisible = ancestorsVisible && isOpen;
+
+  if (previousAncestorsVisible !== ancestorsVisible) {
+    setPreviousAncestorsVisible(ancestorsVisible);
+    if (!ancestorsVisible) {
+      // Restore the default opening without remounting the section body.
+      setIsOpen(true);
+      setIsActionsOpen(false);
+    }
+  }
 
   useEffect(() => {
     if (!isActionsOpen) return;
@@ -134,6 +148,7 @@ export function WikiSectionEditor({
           {section.title}
         </h2>
         <button
+          aria-controls={bodyId}
           aria-expanded={isOpen}
           aria-label={`${t.toggleSection}: ${section.title}`}
           className="shrink-0 rounded-lg p-2.5 text-text-muted transition hover:bg-text-strong/5 hover:text-text-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-text-muted"
@@ -200,70 +215,72 @@ export function WikiSectionEditor({
           ) : null}
         </div>
       </div>
-      {isOpen ? (
-        <div
-          className={`${sectionBodyClassName} min-w-0 space-y-6${hasSideHeading ? " lg:pt-0" : ""}`}
-        >
-          {editingId === sectionEditorId ? (
-            <WikiSectionForm
-              onCancel={onCancel}
-              onSave={(changes) => onSaveSection(section.sectionKey, changes)}
-              section={section}
-            />
-          ) : null}
-
-          <WikiReorderList
-            items={contents}
-            onMove={onMoveContent}
-            parentSectionIdentifier={section.sectionKey}
-            renderItem={(content, itemReorder) =>
-              isWikiBlock(content) ? (
-                <WikiBlockEditorItem
-                  googleTrendsSearchTerm={googleTrendsSearchTerm}
-                  block={content}
-                  disabled={disabled}
-                  isEditing={editingId === `block:${content.blockKey}`}
-                  key={content.blockKey}
-                  language={language}
-                  onCancel={onCancel}
-                  onDelete={() => onDeleteContent(content.blockKey)}
-                  onEdit={() => onEdit(`block:${content.blockKey}`)}
-                  onSave={(changes) => onSaveBlock(content.blockKey, changes)}
-                  onRequestImage={onRequestImage}
-                  reorder={itemReorder}
-                  sourceWiki={sourceWiki}
-                />
-              ) : isWikiSection(content) ? (
-                <WikiSectionEditor
-                  googleTrendsSearchTerm={googleTrendsSearchTerm}
-                  disabled={disabled}
-                  editingId={editingId}
-                  key={content.sectionKey}
-                  language={language}
-                  onAddBlock={onAddBlock}
-                  onAddSection={onAddSection}
-                  onCancel={onCancel}
-                  onDeleteContent={onDeleteContent}
-                  onEdit={onEdit}
-                  onMoveContent={onMoveContent}
-                  onSaveBlock={onSaveBlock}
-                  onSaveSection={onSaveSection}
-                  onRequestImage={onRequestImage}
-                  reorder={itemReorder}
-                  section={content}
-                  sourceWiki={sourceWiki}
-                />
-              ) : null}
-          />
-
-          <WikiAddContentControls
-            disabled={disabled}
-            onAddBlock={onAddBlock}
-            onAddSection={onAddSection}
+      <div
+        className={`${sectionBodyClassName} min-w-0 space-y-6${hasSideHeading ? " lg:pt-0" : ""}`}
+        hidden={!isOpen}
+        id={bodyId}
+      >
+        {editingId === sectionEditorId ? (
+          <WikiSectionForm
+            onCancel={onCancel}
+            onSave={(changes) => onSaveSection(section.sectionKey, changes)}
             section={section}
           />
-        </div>
-      ) : null}
+        ) : null}
+
+        <WikiReorderList
+          items={contents}
+          onMove={onMoveContent}
+          parentSectionIdentifier={section.sectionKey}
+          renderItem={(content, itemReorder) =>
+            isWikiBlock(content) ? (
+              <WikiBlockEditorItem
+                googleTrendsSearchTerm={googleTrendsSearchTerm}
+                block={content}
+                disabled={disabled}
+                isEditing={editingId === `block:${content.blockKey}`}
+                key={content.blockKey}
+                language={language}
+                mountEmbeds={isVisible}
+                onCancel={onCancel}
+                onDelete={() => onDeleteContent(content.blockKey)}
+                onEdit={() => onEdit(`block:${content.blockKey}`)}
+                onSave={(changes) => onSaveBlock(content.blockKey, changes)}
+                onRequestImage={onRequestImage}
+                reorder={itemReorder}
+                sourceWiki={sourceWiki}
+              />
+            ) : isWikiSection(content) ? (
+              <WikiSectionEditor
+                googleTrendsSearchTerm={googleTrendsSearchTerm}
+                ancestorsVisible={isVisible}
+                disabled={disabled}
+                editingId={editingId}
+                key={content.sectionKey}
+                language={language}
+                onAddBlock={onAddBlock}
+                onAddSection={onAddSection}
+                onCancel={onCancel}
+                onDeleteContent={onDeleteContent}
+                onEdit={onEdit}
+                onMoveContent={onMoveContent}
+                onSaveBlock={onSaveBlock}
+                onSaveSection={onSaveSection}
+                onRequestImage={onRequestImage}
+                reorder={itemReorder}
+                section={content}
+                sourceWiki={sourceWiki}
+              />
+            ) : null}
+        />
+
+        <WikiAddContentControls
+          disabled={disabled}
+          onAddBlock={onAddBlock}
+          onAddSection={onAddSection}
+          section={section}
+        />
+      </div>
     </article>
   );
 }

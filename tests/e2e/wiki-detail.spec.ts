@@ -19,6 +19,7 @@ test("Wiki header blends into the page at the top and regains its background on 
     const backgroundOpacity = () => header.evaluate((element) => getComputedStyle(element, "::before").opacity);
     await expect(header).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect.poll(backgroundOpacity).toBe("0");
+    await expect(wiki).toBeVisible();
     expect((await wiki.boundingBox())?.y).toBeLessThanOrEqual(0);
 
     await page.evaluate(() => window.scrollTo(0, 48));
@@ -137,6 +138,91 @@ test("public Wiki and edit preview fit their photo frames to landscape and portr
     }
   }
 });
+
+test("external embeds mount with visible geometry only after expanding and remount after closing", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.route("https://www.youtube-nocookie.com/**", (route) => route.abort());
+  await page.goto("/en/wiki/gr-aurora-echo");
+  const section = page.getByTestId("section-sec-discography");
+  const toggle = page.getByTestId("section-toggle-sec-discography");
+  const frame = section.locator("iframe");
+  await expect(section).not.toHaveAttribute("open");
+  await expect(frame).toHaveCount(0);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await toggle.click();
+    await expect(frame).toHaveCount(1);
+    await expect(frame).toBeVisible();
+    expect(await frame.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0 && !element.closest("details:not([open])");
+    })).toBe(true);
+    await toggle.click();
+    await expect(frame).toHaveCount(0);
+    // Normal content is retained, not replaced by hydration data.
+    await expect(section.getByText("A dusk-to-dawn pop sequence.")).toBeAttached();
+  }
+});
+
+test("canonical Wiki HTML contains closed parent and child bodies and real internal anchors", async ({ page }) => {
+  for (const language of ["ja", "en", "ko"]) {
+    for (const slug of ["gr-aurora-echo", "gr-twice"]) {
+      const response = await page.request.get(`/${language}/wiki/${slug}`);
+      expect(response.status()).toBe(200);
+      const result = await page.evaluate((html) => {
+        // Parse the response, not the hydrated page or strings inside RSC scripts.
+        const document = new DOMParser().parseFromString(html, "text/html");
+        document.querySelectorAll("script").forEach((script) => script.remove());
+        const sections = [...document.querySelectorAll<HTMLDetailsElement>("details.section-accordion")];
+        return {
+          open: sections.filter((section) => section.open).length,
+          bodies: sections.map((section) => section.textContent),
+          anchors: sections.flatMap((section) => [...section.querySelectorAll("a[data-wiki-link-placement=body]")].map((link) => link.getAttribute("href"))),
+          nestedAnchors: [...document.querySelectorAll('details details a[data-wiki-link-placement=body]')].map((link) => link.getAttribute("href")),
+          embeds: sections.flatMap((section) => [...section.querySelectorAll("iframe, [data-testid=wiki-video-player]")]).length,
+        };
+      }, await response.text());
+      expect(result.open).toBe(0);
+      expect(result.embeds).toBe(0);
+      if (slug === "gr-aurora-echo") {
+        expect(result.bodies.some((body) => body?.includes("Aurora Echo debuted with a performance style"))).toBe(true);
+        expect(result.bodies.filter((body) => body?.includes("The visual direction mixes marine tailoring")).length).toBe(2);
+        expect(result.nestedAnchors).toContain(`/${language}/wiki/gr-twice`);
+      } else {
+        expect(result.bodies.some((body) => body?.includes("TWICE는 SIXTEEN을 통해 결성된"))).toBe(true);
+        expect(result.anchors).toContain(`/${language}/wiki/${encodeURIComponent("나연(TWICE)")}`);
+      }
+    }
+  }
+});
+
+for (const width of [390, 1280]) {
+  test(`public Wiki preserves section order and tab reset at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/en/wiki/gr-aurora-echo");
+    const parent = page.getByTestId("section-sec-overview");
+    const child = page.getByTestId("section-sec-overview-style");
+    const parentToggle = page.getByTestId("section-toggle-sec-overview");
+    const childToggle = page.getByTestId("section-toggle-sec-overview-style");
+    await expect.poll(() => parent.evaluate((element) => element.hasAttribute("open"))).toBe(width >= 1024);
+    await expect.poll(() => child.evaluate((element) => element.hasAttribute("open"))).toBe(width >= 1024);
+    if (width === 390) {
+      await parentToggle.click();
+      await expect(child.getByText(/The visual direction/)).toBeHidden();
+      await childToggle.click();
+    }
+    await expect(child.getByText(/The visual direction/)).toBeVisible();
+    await expect(parent.locator("p").first()).toHaveText(/Aurora Echo debuted/);
+    await parentToggle.click();
+    await expect(child.getByText(/The visual direction/)).toBeHidden();
+    await parentToggle.click();
+    await expect.poll(() => child.evaluate((element) => element.hasAttribute("open"))).toBe(width >= 1024);
+    await page.getByRole("tab", { name: "Video", exact: true }).click();
+    await expect(parent).toHaveCount(0);
+    await page.getByRole("tab", { name: "Wiki", exact: true }).click();
+    await expect(parent).toBeVisible();
+    await expect.poll(() => child.evaluate((element) => element.hasAttribute("open"))).toBe(width >= 1024);
+  });
+}
 
 test("public wiki opens parent and nested sections by default on desktop", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });

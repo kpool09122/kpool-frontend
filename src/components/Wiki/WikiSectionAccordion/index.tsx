@@ -22,6 +22,8 @@ type WikiSectionAccordionProps = {
   onEdit?: MouseEventHandler<HTMLAnchorElement>;
   language: string;
   openByDefault?: boolean;
+  // The body stays in SSR markup; only external widgets follow effective visibility.
+  ancestorsVisible?: boolean;
   section: WikiSection;
 };
 
@@ -31,11 +33,13 @@ export function WikiSectionAccordion({
   onEdit,
   language,
   openByDefault = false,
+  ancestorsVisible = true,
   section,
 }: WikiSectionAccordionProps) {
   const { dictionary } = useI18n();
   const [openOverride, setOpenOverride] = useState<boolean>();
   const isOpen = openOverride ?? openByDefault;
+  const isVisible = ancestorsVisible && isOpen;
   const contents = sortWikiSectionContents(section.contents);
   const hasSideHeading = section.depth === 1;
 
@@ -71,33 +75,34 @@ export function WikiSectionAccordion({
         ) : null}
       </summary>
 
-      {isOpen ? (
-        <div
-          className={`${sectionBodyClassName} min-w-0 space-y-6${hasSideHeading ? " @min-[56rem]/wiki-content:ml-52 @min-[56rem]/wiki-content:max-w-[800px] @min-[56rem]/wiki-content:pt-0" : ""}`}
-        >
-          {contents.map((content) =>
-            isWikiBlock(content) ? (
-              <WikiBlockDisplay
-                googleTrendsSearchTerm={googleTrendsSearchTerm}
-                block={content}
-                key={content.blockKey}
-                language={language}
-                textClassName="text-base leading-[30px] text-text-strong"
-              />
-            ) : isWikiSection(content) ? (
-              <WikiSectionAccordion
-                googleTrendsSearchTerm={googleTrendsSearchTerm}
-                editHref={editHref}
-                onEdit={onEdit}
-                key={content.sectionKey}
-                language={language}
-                openByDefault={openByDefault}
-                section={content}
-              />
-            ) : null,
-          )}
-        </div>
-      ) : null}
+      <div
+        className={`${sectionBodyClassName} min-w-0 space-y-6${hasSideHeading ? " @min-[56rem]/wiki-content:ml-52 @min-[56rem]/wiki-content:max-w-[800px] @min-[56rem]/wiki-content:pt-0" : ""}`}
+      >
+        {contents.map((content) =>
+          isWikiBlock(content) ? (
+            <WikiBlockDisplay
+              googleTrendsSearchTerm={googleTrendsSearchTerm}
+              block={content}
+              mountEmbeds={isVisible}
+              key={content.blockKey}
+              language={language}
+              textClassName="text-base leading-[30px] text-text-strong"
+            />
+          ) : isWikiSection(content) ? (
+            <WikiSectionAccordion
+              googleTrendsSearchTerm={googleTrendsSearchTerm}
+              editHref={editHref}
+              onEdit={onEdit}
+              // Reset descendant opening overrides like the previous conditional body mount.
+              key={`${content.sectionKey}-${isVisible}`}
+              ancestorsVisible={isVisible}
+              language={language}
+              openByDefault={openByDefault}
+              section={content}
+            />
+          ) : null,
+        )}
+      </div>
     </details>
   );
 }

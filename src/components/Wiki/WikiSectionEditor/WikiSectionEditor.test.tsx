@@ -4,14 +4,70 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../../i18n/I18nProvider";
 import type { WikiContentEditorId } from "@kpool/wiki";
 
-import { wikiStorySection } from "../storybook/fixtures";
+import { noop, wikiStoryChildSection, wikiStoryEmbedBlock, wikiStorySection } from "../storybook/fixtures";
 import { WikiSectionEditor } from "./index";
+
+vi.mock("../WikiEmbedFrame", () => ({
+  WikiEmbedFrame: () => <div data-testid="embed" />,
+}));
+vi.mock("../WikiGoogleTrends", () => ({
+  WikiGoogleTrends: () => <div data-testid="trends" />,
+}));
 
 const renderWithI18n = (ui: React.ReactElement) =>
   render(<I18nProvider initialLocale="en">{ui}</I18nProvider>);
 
 describe("WikiSectionEditor", () => {
   afterEach(() => cleanup());
+
+  it("keeps nested text and links mounted while hiding the body and unloading embeds", () => {
+    const childSection = {
+      ...wikiStoryChildSection,
+      contents: [
+        { blockType: "text" as const, blockKey: "linked-text", displayOrder: 1, content: "Nested [[gr-twice|TWICE]]" },
+        wikiStoryEmbedBlock,
+        { blockType: "google_trends" as const, blockKey: "trends", displayOrder: 20 },
+      ],
+    };
+    renderWithI18n(
+      <WikiSectionEditor
+        editingId={null}
+        language="en"
+        onAddBlock={noop}
+        onAddSection={noop}
+        onCancel={noop}
+        onDeleteContent={noop}
+        onEdit={noop}
+        onSaveBlock={noop}
+        onSaveSection={noop}
+        section={{ ...wikiStorySection, contents: [childSection] }}
+      />,
+    );
+
+    const parentToggle = screen.getByRole("button", { name: `Toggle section: ${wikiStorySection.title}` });
+    const childToggle = screen.getByRole("button", { name: `Toggle section: ${childSection.title}` });
+    const link = screen.getByRole("link", { name: "TWICE" });
+    expect(link).toHaveAttribute("href", "/en/wiki/gr-twice");
+    expect(screen.getByTestId("embed")).toBeVisible();
+    expect(screen.getByTestId("trends")).toBeVisible();
+
+    fireEvent.click(childToggle);
+    expect(link).not.toBeVisible();
+    expect(screen.queryByTestId("embed")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("trends")).not.toBeInTheDocument();
+
+    fireEvent.click(parentToggle);
+    expect(link).toBeInTheDocument();
+    expect(link).not.toBeVisible();
+    expect(screen.queryByTestId("embed")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("trends")).not.toBeInTheDocument();
+
+    fireEvent.click(parentToggle);
+    expect(childToggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "TWICE" })).toBe(link);
+    expect(screen.getByTestId("embed")).toBeVisible();
+    expect(screen.getByTestId("trends")).toBeVisible();
+  });
 
   it("calls edit and delete handlers for the section header", () => {
     const onEdit = vi.fn();
